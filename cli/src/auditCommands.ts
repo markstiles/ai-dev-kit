@@ -21,7 +21,7 @@ import { registerAuditThemeCssCommand } from './figma/auditThemeCssCommand';
 const DEFAULT_AUDIT_ROOT = 'headapps/nextjs-content-sdk';
 const DEFAULT_THEMES_DIR = path.join(DEFAULT_AUDIT_ROOT, 'src/styles/themes');
 const DEFAULT_TEXT_VXA = path.join(DEFAULT_AUDIT_ROOT, 'src/styles/text-vxa.css');
-const DEFAULT_DOCS_DIR = '.github/instructions/design-system';
+const DEFAULT_DOCS_DIR = 'instructions/design-system';
 
 function printAuditTable(result: AuditResult): void {
   console.log(chalk.bold(`\nScanned ${result.scannedFiles} files`));

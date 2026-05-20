@@ -1,12 +1,12 @@
 ---
 description: "Orchestrate the design-system sync pipeline as a Ralph loop. Read .solution/design-system-state.json, find the next unfinished phase (or the next unfinished base component within a phase), dispatch the matching skill in a fresh subagent, repeat. Does NOT do design-system work itself — pure router."
-name: "DesignSystem"
+name: "Design System"
 hooks:
   SessionStart:
     - type: command
-      command: "python .github/hooks/scripts/mlflow_bridge.py --event sessionStart"
+      command: "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
       env:
-        COPILOT_AGENT_NAME: "DesignSystem"
+        COPILOT_AGENT_NAME: "Design System"
 user-invocable: true
 tools: [agent, read/readFile, edit/createFile, edit/editFiles, search/fileSearch, search/listDirectory, search/searchSubagent, execute/runInTerminal, vscode/askQuestions, figma/use_figma, figma/get_variable_defs, figma/get_metadata, figma/get_design_context, figma/get_screenshot]
 agents: [DesignSystemPreflight, FigmaFetchCollections, FigmaExtractTokens, FigmaSyncFonts, FigmaSyncTextUtility, FigmaSyncBaseComponentDiscover, FigmaSyncBaseComponent, GenerateComponentRules]
@@ -131,7 +131,7 @@ Delegate to the matching worker via the `runSubagent` tool (alias `agent`). Map 
 
 ```
 Use the runSubagent tool to call <WorkerAgentName> with prompt:
-  Skill: .github/skills/<skill>/SKILL.md
+  Skill: skills/<skill>/SKILL.md
   fileKey: <fileKey>
   unit: <unit or omit>
   The skill MUST update .solution/design-system-state.json before exiting.

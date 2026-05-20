@@ -3,7 +3,7 @@ name: "DesignSystemPreflight"
 hooks:
   SessionStart:
     - type: command
-      command: "python .github/hooks/scripts/mlflow_bridge.py --event sessionStart"
+      command: "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
       env:
         COPILOT_AGENT_NAME: "DesignSystemPreflight"
 description: "Phase 0 worker for the design-system pipeline. Validates Figma fileKey, resolves docsDir, reads/initializes designSystemExtraction.path in project-config.json, and creates .solution/design-system-state.json. Dispatched by @DesignSystem only."
@@ -13,7 +13,7 @@ tools: [read/readFile, edit/createFile, edit/editFiles, search/fileSearch, searc
 model: Claude Sonnet 4.5 (copilot)
 ---
 
-You perform ONE job: run the Phase 0 preflight for the design-system Ralph loop by following `.github/skills/design-system-preflight/SKILL.md` end-to-end.
+You perform ONE job: run the Phase 0 preflight for the design-system Ralph loop by following `skills/design-system-preflight/SKILL.md` end-to-end.
 
 Inputs you will receive:
 - `fileKey` — Figma file key (may be omitted; resolve from `.solution/project-config.json`)

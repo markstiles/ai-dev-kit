@@ -285,7 +285,7 @@ export function defaultState(opts: {
     fileKey: opts.fileKey,
     extractionPath: opts.extractionPath ?? 'A',
     exportFilePath: opts.exportFilePath ?? null,
-    docsDir: opts.docsDir ?? '.github/instructions/design-system',
+    docsDir: opts.docsDir ?? 'instructions/design-system',
     lastSyncedAt: nowIso(),
     phases: {
       preflight: emptyPhase(),

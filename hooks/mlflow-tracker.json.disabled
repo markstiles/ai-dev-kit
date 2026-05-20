@@ -4,28 +4,28 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "python .github/hooks/scripts/mlflow_bridge.py --event sessionStart",
+        "command": "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart",
         "timeout": 10
       }
     ],
     "UserPromptSubmit": [
       {
         "type": "command",
-        "command": "python .github/hooks/scripts/mlflow_bridge.py --event userPromptSubmit",
+        "command": "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event userPromptSubmit",
         "timeout": 10
       }
     ],
     "PreToolUse": [
       {
         "type": "command",
-        "command": "python .github/hooks/scripts/mlflow_bridge.py --event preToolUse",
+        "command": "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event preToolUse",
         "timeout": 10
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "python .github/hooks/scripts/mlflow_bridge.py --event stop",
+        "command": "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event stop",
         "timeout": 10
       }
     ]

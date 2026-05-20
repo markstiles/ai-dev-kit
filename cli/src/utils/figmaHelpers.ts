@@ -110,10 +110,10 @@ export function validateFigmaUrls(urls: { [breakpoint: string]: string }): {
  */
 export function generateBreakpointExamples(componentName: string, localUrl: string, baseFileId: string) {
   return {
-    singleUrl: `npm run vxa -- DesignIterate ${componentName} "https://www.figma.com/design/${baseFileId}?node-id=123-456" "${localUrl}"`,
+    parse: `npm run vxa -- FigmaHelper parse "https://www.figma.com/design/${baseFileId}/Example?node-id=123-456"`,
     
-    mobileDesktop: `npm run vxa -- DesignIterate ${componentName} "https://www.figma.com/design/${baseFileId}" "${localUrl}" --figma-mobile "https://www.figma.com/design/${baseFileId}?node-id=123-456" --figma-desktop "https://www.figma.com/design/${baseFileId}?node-id=789-012"`,
+    mobileDesktop: `npm run vxa -- FigmaHelper validate --mobile "https://www.figma.com/design/${baseFileId}/Example?node-id=123-456" --desktop "https://www.figma.com/design/${baseFileId}/Example?node-id=789-012"`,
     
-    allBreakpoints: `npm run vxa -- DesignIterate ${componentName} "https://www.figma.com/design/${baseFileId}" "${localUrl}" --figma-mobile "https://www.figma.com/design/${baseFileId}?node-id=123-456" --figma-tablet "https://www.figma.com/design/${baseFileId}?node-id=234-567" --figma-desktop "https://www.figma.com/design/${baseFileId}?node-id=345-678" --figma-wide "https://www.figma.com/design/${baseFileId}?node-id=456-789"`
+    allBreakpoints: `npm run vxa -- FigmaHelper validate --mobile "https://www.figma.com/design/${baseFileId}/Example?node-id=123-456" --tablet "https://www.figma.com/design/${baseFileId}/Example?node-id=234-567" --desktop "https://www.figma.com/design/${baseFileId}/Example?node-id=345-678" --wide "https://www.figma.com/design/${baseFileId}/Example?node-id=456-789"`
   }
 }

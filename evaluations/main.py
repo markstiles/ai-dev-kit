@@ -3,7 +3,7 @@ import os
 from mlflow.entities import SpanStatusCode, SpanType
 from mlflow.tracking import MlflowClient
 
-# 1. Find the current evaluations directory (.github/evaluations)
+# 1. Find the current evaluations directory (evaluations)
 EVALUATIONS_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # 2. Go up one level to find the .github directory
@@ -11,7 +11,7 @@ GITHUB_DIR = os.path.dirname(EVALUATIONS_DIR)
 if EVALUATIONS_DIR not in sys.path:
     sys.path.insert(0, EVALUATIONS_DIR)
 
-# 3. Locate the scripts folder directly inside .github/hooks/scripts/
+# 3. Locate the scripts folder directly inside hooks/scripts/
 HOOKS_SCRIPT_DIR = os.path.join(GITHUB_DIR, "hooks", "scripts")
 
 # 4. Inject the path so Python can find agent_config.py seamlessly

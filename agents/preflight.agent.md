@@ -4,7 +4,7 @@ name: "Preflight"
 hooks:
    SessionStart:
       - type: command
-         command: "python .github/hooks/scripts/mlflow_bridge.py --event sessionStart"
+             command: "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
          env:
             COPILOT_AGENT_NAME: "Preflight"
 user-invocable: false
@@ -113,9 +113,9 @@ Test that Sitecore Marketing MCP is actively responding (only when cloud content
 ### Check 5 — Project Knowledge
 
 Read the following files and confirm they are accessible:
-- `.github/copilot-instructions.md`
-- `.github/instructions/global/solution-context.instructions.md`
-- `.github/instructions/component-files/nextjs-guidelines.instructions.md`
+- `copilot-instructions.md`
+- `instructions/global/solution-context.instructions.md`
+- `instructions/component-files/nextjs-guidelines.instructions.md`
 - `.solution/project-config.json` (written by `@Setup` — contains per-project entries with Jira base URL, Figma URL, and site name)
 
 ### Check 6 — Developer Config

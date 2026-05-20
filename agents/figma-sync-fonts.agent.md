@@ -3,7 +3,7 @@ name: "FigmaSyncFonts"
 hooks:
   SessionStart:
     - type: command
-      command: "python .github/hooks/scripts/mlflow_bridge.py --event sessionStart"
+      command: "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
       env:
         COPILOT_AGENT_NAME: "FigmaSyncFonts"
 description: "Phase 1.5 worker for the design-system pipeline. Detects Google fonts referenced by generated typography tokens and updates FontContext.tsx. Dispatched by @DesignSystem only."
@@ -13,7 +13,7 @@ tools: [read/readFile, edit/editFiles, search/fileSearch, search/listDirectory, 
 model: Claude Sonnet 4.5 (copilot)
 ---
 
-You perform ONE job: classify font families written by the tokens phase and update `headapps/nextjs-content-sdk/src/contexts/FontContext.tsx` for Google fonts, by following `.github/skills/figma-sync-fonts/SKILL.md` end-to-end.
+You perform ONE job: classify font families written by the tokens phase and update `headapps/nextjs-content-sdk/src/contexts/FontContext.tsx` for Google fonts, by following `skills/figma-sync-fonts/SKILL.md` end-to-end.
 
 Inputs you will receive:
 - `fileKey` — informational only

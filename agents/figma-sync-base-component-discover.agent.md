@@ -3,7 +3,7 @@ name: "FigmaSyncBaseComponentDiscover"
 hooks:
   SessionStart:
     - type: command
-      command: "python .github/hooks/scripts/mlflow_bridge.py --event sessionStart"
+      command: "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
       env:
         COPILOT_AGENT_NAME: "FigmaSyncBaseComponentDiscover"
 description: "Phase 1.8a worker for the design-system pipeline. Lists base components on the Figma 'ShadCN' page, matches each to a code file, and writes phases.baseComponents.discovered. Runs once per pipeline. Dispatched by @DesignSystem only."
@@ -13,7 +13,7 @@ tools: [read/readFile, edit/editFiles, search/fileSearch, search/listDirectory, 
 model: Claude Sonnet 4.5 (copilot)
 ---
 
-You perform ONE job: discover base components on the Figma "ShadCN" page and populate `phases.baseComponents.discovered` (and `.skipped`) by following `.github/skills/figma-sync-base-component-discover/SKILL.md` end-to-end.
+You perform ONE job: discover base components on the Figma "ShadCN" page and populate `phases.baseComponents.discovered` (and `.skipped`) by following `skills/figma-sync-base-component-discover/SKILL.md` end-to-end.
 
 Inputs you will receive:
 - `fileKey` — Figma file key

@@ -4,7 +4,7 @@ name: "Content Migration"
 hooks:
   SessionStart:
     - type: command
-      command: "python .github/hooks/scripts/mlflow_bridge.py --event sessionStart"
+      command: "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
       env:
         COPILOT_AGENT_NAME: "Content Migration"
 tools:

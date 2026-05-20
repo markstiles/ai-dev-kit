@@ -134,7 +134,7 @@ export function registerDesignSystemStateCommands(program: Command): void {
     .requiredOption('--file-key <key>', 'Figma file key')
     .option('--extraction-path <path>', `Extraction path (${VALID_EXTRACTION_PATHS.join('|')})`, 'A')
     .option('--export-file <path>', 'Path to exported variables JSON (required when --extraction-path B)')
-    .option('--docs-dir <path>', 'Instruction docs directory', '.github/instructions/design-system')
+    .option('--docs-dir <path>', 'Instruction docs directory', 'instructions/design-system')
     .option('--state-path <path>', 'Override state file path (default: <repo>/.solution/design-system-state.json)')
     .option('--no-clear-docs', 'Do not delete generated instruction docs (overrides the default fileKey-changed / first-init clearing).')
     .option('--force', 'Overwrite an existing state file')
@@ -160,7 +160,7 @@ export function registerDesignSystemStateCommands(program: Command): void {
         // explicitly passed (Commander would otherwise hide that information
         // behind the default value). Without this guard, running
         // `init --state-path /tmp/foo` would silently delete the live
-        // workspace's `.github/instructions/design-system/*.instructions.md`
+        // workspace's `instructions/design-system/*.instructions.md`
         // because --docs-dir falls back to its default.
         const argv = process.argv;
         const statePathExplicit = argv.includes('--state-path');

@@ -1,5 +1,5 @@
 ---
-applyTo: ".github/hooks/**"
+applyTo: "hooks/**"
 description: "Guidelines for the opt-in MLflow tracing system used to evaluate Copilot hooks, stateless tools, and isolated skills in this repo. Covers the relocated evaluation app, maintenance rules, and diagnosis workflow."
 ---
 
@@ -10,36 +10,36 @@ description: "Guidelines for the opt-in MLflow tracing system used to evaluate C
 This repo's MLflow tracing is an **evaluation system**, not a required production runtime dependency.
 
 - Agents, skills, and hook scripts must continue to work when tracing is off.
-- Hook-based tracing is toggled by the presence of `.github/hooks/mlflow-tracker.json`.
-- The repository-default disabled state is `.github/hooks/mlflow-tracker.json.disabled`.
-- When you enable tracing, you rename `.github/hooks/mlflow-tracker.json.disabled` to `.github/hooks/mlflow-tracker.json`. When you disable tracing, you rename it back.
+- Hook-based tracing is toggled by the presence of `hooks/mlflow-tracker.json`.
+- The repository-default disabled state is `hooks/mlflow-tracker.json.disabled`.
+- When you enable tracing, you rename `hooks/mlflow-tracker.json.disabled` to `hooks/mlflow-tracker.json`. When you disable tracing, you rename it back.
 - Use tracing only when you are validating behavior after changes, debugging broken trace lineage, or checking hook/span structure.
 
 ## 2. Current File Layout
 
-The evaluation app was moved out of the repo-root `src/` folder and now lives under `.github/evaluations/`.
+The evaluation app now lives under `evaluations/` in this shared `.copilot` repo.
 
 | Path | Purpose |
 |---|---|
-| `.github/evaluations/main.py` | Local end-to-end evaluation harness for a deterministic traced workflow |
-| `.github/evaluations/tracing_app/config/mlflow_config.py` | Tracking URI and experiment bootstrap helpers |
-| `.github/evaluations/tracing_app/telemetry/context_manager.py` | Explicit tracing context helpers and detached span lifecycle helpers |
-| `.github/evaluations/tracing_app/orchestrator/tool_registry.py` | Tool contract enforcement and traced tool invocation |
-| `.github/evaluations/tracing_app/skills/base_skill.py` | Base class for traced isolated skills |
-| `.github/evaluations/tracing_app/skills/code_generator.py` | Example deterministic evaluation skill |
-| `.github/hooks/mlflow-tracker.json.disabled` | Default-off hook definition checked into the repo |
-| `.github/hooks/mlflow-tracker.json` | Active hook definition; only present when tracing is enabled |
-| `.github/hooks/scripts/mlflow_bridge.py` | Hook bridge invoked per event |
-| `.github/hooks/scripts/agent_config.py` | Shared hook-side tracking bootstrap |
-| `.github/hooks/scripts/.mlflow_state_<session_id>.json` | Per-session reconstruction state written by the bridge |
+| `evaluations/main.py` | Local end-to-end evaluation harness for a deterministic traced workflow |
+| `evaluations/tracing_app/config/mlflow_config.py` | Tracking URI and experiment bootstrap helpers |
+| `evaluations/tracing_app/telemetry/context_manager.py` | Explicit tracing context helpers and detached span lifecycle helpers |
+| `evaluations/tracing_app/orchestrator/tool_registry.py` | Tool contract enforcement and traced tool invocation |
+| `evaluations/tracing_app/skills/base_skill.py` | Base class for traced isolated skills |
+| `evaluations/tracing_app/skills/code_generator.py` | Example deterministic evaluation skill |
+| `hooks/mlflow-tracker.json.disabled` | Default-off hook definition checked into the repo |
+| `hooks/mlflow-tracker.json` | Active hook definition; only present when tracing is enabled |
+| `hooks/scripts/mlflow_bridge.py` | Hook bridge invoked per event |
+| `hooks/scripts/agent_config.py` | Shared hook-side tracking bootstrap |
+| `hooks/scripts/.mlflow_state_<session_id>.json` | Per-session reconstruction state written by the bridge |
 
 ## 3. Current Environment Specifics
 
 - OS assumptions in this repo are currently Windows-first for diagnosis examples.
 - MLflow tracking URI defaults to `http://localhost:5000`.
 - Experiment naming convention is `copilot-agents/<normalized_agent_name>`.
-- The preferred local Python environment for evaluation work is `.github/evaluations/.env`.
-- In the current workspace, an older `.github/testing/.env` may still exist until open terminals release their lock on the old folder. Prefer `.github/evaluations/.env` going forward, but use the old path as a temporary fallback if needed.
+- The preferred local Python environment for evaluation work is `evaluations/.env`.
+- Because this repo is inherited globally, hook commands should resolve from `$HOME/.copilot` instead of assuming the active project workspace contains these files.
 - Agent-scoped `SessionStart` hooks stamp `COPILOT_AGENT_NAME`, and that identity is recorded whenever the active hook file is enabled.
 
 ## 4. How the Tracing System Works
@@ -90,7 +90,7 @@ When you touch tracing-aware evaluation code, preserve these rules:
 5. Use `safe_start_subagent_span()` and `finish_started_span()` instead of open-coding child span creation in evaluation skills or tool registry code.
 6. Reuse an existing in-process parent span when it already exists in `InMemoryTraceManager`; do not blindly reconstruct and overwrite it.
 7. Keep tracing optional. Normal agent or skill logic must still succeed when MLflow tracing is disabled.
-8. Do not move evaluation-only tracing helpers back into repo-root application packages. Keep them under `.github/evaluations/` unless they become real product code.
+8. Do not move evaluation-only tracing helpers back into repo-root application packages. Keep them under `evaluations/` unless they become real product code.
 
 ## 6. Hook and Payload Conventions
 
@@ -122,16 +122,18 @@ Hook-based tracing is enabled by activating the hook file itself.
 Manual equivalent:
 
 ```powershell
-Rename-Item .github/hooks/mlflow-tracker.json.disabled mlflow-tracker.json
+$copilotRoot = Join-Path $HOME '.copilot'
+Rename-Item (Join-Path $copilotRoot 'hooks/mlflow-tracker.json.disabled') 'mlflow-tracker.json'
 ```
 
 Disable manually with:
 
 ```powershell
-Rename-Item .github/hooks/mlflow-tracker.json mlflow-tracker.json.disabled
+$copilotRoot = Join-Path $HOME '.copilot'
+Rename-Item (Join-Path $copilotRoot 'hooks/mlflow-tracker.json') 'mlflow-tracker.json.disabled'
 ```
 
-When the active `.github/hooks/mlflow-tracker.json` file is absent, the bridge is never invoked and the agent session proceeds without telemetry.
+When the active `hooks/mlflow-tracker.json` file is absent, the bridge is never invoked and the agent session proceeds without telemetry.
 
 ## 8. Diagnosis Workflow When Traces Break
 
@@ -154,30 +156,33 @@ Expected result: the port check succeeds and the HTTP check returns a real statu
 If the server is not active, start it from the evaluation folder:
 
 ```powershell
-cd .github/evaluations
+$copilotRoot = Join-Path $HOME '.copilot'
+Push-Location (Join-Path $copilotRoot 'evaluations')
 mlflow server --host 127.0.0.1 --port 5000
+Pop-Location
 ```
 
 ### 8.2 Confirm tracing is actually enabled
 
-Check that `.github/hooks/mlflow-tracker.json` exists. If only `.github/hooks/mlflow-tracker.json.disabled` exists, tracing is disabled by convention and no hook events will fire.
+Check that `hooks/mlflow-tracker.json` exists. If only `hooks/mlflow-tracker.json.disabled` exists, tracing is disabled by convention and no hook events will fire.
 
 ### 8.3 Confirm the Python environment can import the evaluation app
 
 Use the preferred venv if present, otherwise the temporary fallback path:
 
 ```powershell
-$python = '.github/evaluations/.env/Scripts/python.exe'
-if (-not (Test-Path $python)) { $python = '.github/testing/.env/Scripts/python.exe' }
+$copilotRoot = Join-Path $HOME '.copilot'
+$python = Join-Path $copilotRoot 'evaluations/.env/Scripts/python.exe'
+if (-not (Test-Path $python)) { $python = 'python' }
 & $python -m py_compile \
-  .github/hooks/scripts/agent_config.py \
-  .github/hooks/scripts/mlflow_bridge.py \
-  .github/evaluations/main.py \
-  .github/evaluations/tracing_app/config/mlflow_config.py \
-  .github/evaluations/tracing_app/telemetry/context_manager.py \
-  .github/evaluations/tracing_app/orchestrator/tool_registry.py \
-  .github/evaluations/tracing_app/skills/base_skill.py \
-  .github/evaluations/tracing_app/skills/code_generator.py
+  (Join-Path $copilotRoot 'hooks/scripts/agent_config.py') \
+  (Join-Path $copilotRoot 'hooks/scripts/mlflow_bridge.py') \
+  (Join-Path $copilotRoot 'evaluations/main.py') \
+  (Join-Path $copilotRoot 'evaluations/tracing_app/config/mlflow_config.py') \
+  (Join-Path $copilotRoot 'evaluations/tracing_app/telemetry/context_manager.py') \
+  (Join-Path $copilotRoot 'evaluations/tracing_app/orchestrator/tool_registry.py') \
+  (Join-Path $copilotRoot 'evaluations/tracing_app/skills/base_skill.py') \
+  (Join-Path $copilotRoot 'evaluations/tracing_app/skills/code_generator.py')
 ```
 
 ### 8.4 Replay a hook session manually
@@ -185,14 +190,15 @@ if (-not (Test-Path $python)) { $python = '.github/testing/.env/Scripts/python.e
 This verifies pending-to-bound session behavior without a live Copilot chat:
 
 ```powershell
-$python = '.github/evaluations/.env/Scripts/python.exe'
-if (-not (Test-Path $python)) { $python = '.github/testing/.env/Scripts/python.exe' }
+$copilotRoot = Join-Path $HOME '.copilot'
+$python = Join-Path $copilotRoot 'evaluations/.env/Scripts/python.exe'
+if (-not (Test-Path $python)) { $python = 'python' }
 Remove-Item Env:COPILOT_AGENT_NAME -ErrorAction SilentlyContinue
 '{"session_id":"trace-smoke-test","source":"new"}' |
-  & $python .github/hooks/scripts/mlflow_bridge.py --event sessionStart
+  & $python (Join-Path $copilotRoot 'hooks/scripts/mlflow_bridge.py') --event sessionStart
 $env:COPILOT_AGENT_NAME = 'Development'
 '{"session_id":"trace-smoke-test","source":"new"}' |
-  & $python .github/hooks/scripts/mlflow_bridge.py --event sessionStart
+  & $python (Join-Path $copilotRoot 'hooks/scripts/mlflow_bridge.py') --event sessionStart
 ```
 
 Expected result:
@@ -203,16 +209,17 @@ Expected result:
 ### 8.5 Run the local evaluation harness
 
 ```powershell
-$python = '.github/evaluations/.env/Scripts/python.exe'
-if (-not (Test-Path $python)) { $python = '.github/testing/.env/Scripts/python.exe' }
-& $python .github/evaluations/main.py
+$copilotRoot = Join-Path $HOME '.copilot'
+$python = Join-Path $copilotRoot 'evaluations/.env/Scripts/python.exe'
+if (-not (Test-Path $python)) { $python = 'python' }
+& $python (Join-Path $copilotRoot 'evaluations/main.py')
 ```
 
 This checks the end-to-end explicit `tracing_context` contract through the local tool registry and example skill.
 
 ### 8.6 Inspect the local session state file
 
-Look at `.github/hooks/scripts/.mlflow_state_<session_id>.json`.
+Look at `hooks/scripts/.mlflow_state_<session_id>.json`.
 
 Key fields:
 

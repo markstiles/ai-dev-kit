@@ -4,7 +4,7 @@ name: "Diagnostics"
 hooks:
   SessionStart:
     - type: command
-      command: "python .github/hooks/scripts/mlflow_bridge.py --event sessionStart"
+      command: "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
       env:
         COPILOT_AGENT_NAME: "Diagnostics"
 tools: [read/readFile, search/codebase, search/fileSearch, search/textSearch, search/listDirectory, search/searchSubagent, search/usages, search/changes, execute/runInTerminal]
@@ -31,10 +31,10 @@ You are a diagnostics agent for a phased AI agent pipeline. The pipeline is:
 ```
 
 Customization files live under:
-- `.github/agents/*.agent.md`
-- `.github/skills/*/SKILL.md`
-- `.github/instructions/**/*.instructions.md`
-- `.github/copilot-instructions.md`
+- `agents/*.agent.md`
+- `skills/*/SKILL.md`
+- `instructions/**/*.instructions.md`
+- `copilot-instructions.md`
 
 Project-level configuration and output live under:
 - `.solution/project-config.json`, `.solution/developer-config.json`

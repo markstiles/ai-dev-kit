@@ -18,7 +18,7 @@ One unit of the Ralph loop driven by `@DesignSystem`. Generates the four design-
 Read `.solution/design-system-state.json`:
 - Confirm `phases.tokens.status === "complete"` (token JSON must exist).
 - Confirm `phases.baseComponents.status` is `complete` or `skipped`.
-- Pull `docsDir` from the state file. Default: `.github/instructions/design-system/`.
+- Pull `docsDir` from the state file. Default: `instructions/design-system/`.
 
 Read `.solution/figma-tokens.json` — this is the source of truth for every token-table emission below. If it is missing or empty, stop and report: `"figma-tokens.json missing — re-run the tokens phase before componentRules."`
 
@@ -218,7 +218,7 @@ Write the output to `<docsDir>/components.instructions.md`.
 Before writing `status=complete`, confirm all four files exist on disk:
 
 ```bash
-DOCS_DIR=".github/instructions/design-system"   # or whatever was resolved in pre-check
+DOCS_DIR="instructions/design-system"   # or whatever was resolved in pre-check
 for f in colors.instructions.md spacing.instructions.md typography.instructions.md components.instructions.md; do
   if [ ! -f "$DOCS_DIR/$f" ]; then
     echo "MISSING: $DOCS_DIR/$f"

@@ -3,7 +3,7 @@ name: "FigmaSyncBaseComponent"
 hooks:
   SessionStart:
     - type: command
-      command: "python .github/hooks/scripts/mlflow_bridge.py --event sessionStart"
+      command: "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
       env:
         COPILOT_AGENT_NAME: "FigmaSyncBaseComponent"
 description: "Phase 1.8b worker for the design-system pipeline. Syncs ONE base component end-to-end (variant enumeration, design context, token resolution, CVA + className updates, screenshot verification). Dispatched by @DesignSystem once per component."
@@ -13,7 +13,7 @@ tools: [read/readFile, edit/editFiles, search/fileSearch, search/listDirectory, 
 model: Claude Sonnet 4.5 (copilot)
 ---
 
-You perform ONE job: sync a single base component to its Figma design by following `.github/skills/figma-sync-base-component/SKILL.md` end-to-end.
+You perform ONE job: sync a single base component to its Figma design by following `skills/figma-sync-base-component/SKILL.md` end-to-end.
 
 Inputs you will receive:
 - `fileKey` — Figma file key

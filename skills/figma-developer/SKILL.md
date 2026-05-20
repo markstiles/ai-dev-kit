@@ -44,7 +44,7 @@ Component track (run per component):
 
 Before running `figma-implement-design`, check that design tokens exist:
 
-1. Search for `colors.instructions.md` in `.github/instructions/design-system/`
+1. Search for `colors.instructions.md` in `instructions/design-system/`
 2. Search for `brand-*.css` in `headapps/nextjs-content-sdk/src/styles/themes/`
 
 | Instruction docs exist? | Theme CSS exists? | Action |
@@ -194,7 +194,7 @@ Returns variable definitions bound to a specific node. Requires a valid node ID 
 
 ## Design System Documentation
 
-When design tokens change (new Figma variables, updated colors, new brand), update the docs before rebuilding components. The instruction files in `.github/instructions/design-system/` are what AI agents (including this one) read to understand the token system.
+When design tokens change (new Figma variables, updated colors, new brand), update the docs before rebuilding components. The instruction files in `instructions/design-system/` are what AI agents (including this one) read to understand the token system.
 
 **Token → docs → code pipeline:**
 1. Run `figma-extract-tokens` (uses the Token Extraction Cascade to pull variables)
@@ -227,7 +227,7 @@ All CSS variables must use the `--vxa-` prefix:
 When the `jira-ticket-developer` skill detects a Figma URL in a ticket:
 
 1. It hands off the Figma URL and ticket context (fields, variants, acceptance criteria)
-2. **Run the Token Gate** — check if design tokens exist in `.github/instructions/design-system/` and `src/styles/themes/`
+2. **Run the Token Gate** — check if design tokens exist in `instructions/design-system/` and `src/styles/themes/`
 3. If tokens are missing, run `figma-extract-tokens` using the Token Extraction Cascade (the ticket's Figma node ID is available for Paths 3/4)
 4. Run `figma-implement-design` with the provided node ID to extract the visual implementation
 5. **Return only the visual code** (variant markup, Tailwind classes, token mapping, responsive behavior) back to `jira-ticket-developer` for integration. The `xmc-component` skill handles all file generation.

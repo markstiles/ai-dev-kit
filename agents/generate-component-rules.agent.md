@@ -3,7 +3,7 @@ name: "GenerateComponentRules"
 hooks:
   SessionStart:
     - type: command
-      command: "python .github/hooks/scripts/mlflow_bridge.py --event sessionStart"
+      command: "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
       env:
         COPILOT_AGENT_NAME: "GenerateComponentRules"
 description: "Phase 1.9 worker for the design-system pipeline. Generates components.instructions.md from a codebase scan. Idempotent — skips if file exists. Dispatched by @DesignSystem only."
@@ -13,7 +13,7 @@ tools: [read/readFile, edit/createFile, search/fileSearch, search/listDirectory,
 model: Claude Sonnet 4.5 (copilot)
 ---
 
-You perform ONE job: generate `<docsDir>/components.instructions.md` by analyzing the VXA component codebase, by following `.github/skills/generate-component-rules/SKILL.md` end-to-end.
+You perform ONE job: generate `<docsDir>/components.instructions.md` by analyzing the VXA component codebase, by following `skills/generate-component-rules/SKILL.md` end-to-end.
 
 Inputs you will receive:
 - `fileKey` — informational only

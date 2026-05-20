@@ -3,7 +3,7 @@ name: "FigmaSyncTextUtility"
 hooks:
   SessionStart:
     - type: command
-      command: "python .github/hooks/scripts/mlflow_bridge.py --event sessionStart"
+      command: "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
       env:
         COPILOT_AGENT_NAME: "FigmaSyncTextUtility"
 description: "Phase 1.7 worker for the design-system pipeline. Generates text-vxa.css responsive utilities from the Figma 'Tailwind CSS Font Classes' collection. Dispatched by @DesignSystem only."
@@ -13,7 +13,7 @@ tools: [read/readFile, edit/createFile, edit/editFiles, search/fileSearch, execu
 model: Claude Sonnet 4.5 (copilot)
 ---
 
-You perform ONE job: build `headapps/nextjs-content-sdk/src/styles/text-vxa.css` from the Figma "Tailwind CSS Font Classes" collection by following `.github/skills/figma-sync-text-utility/SKILL.md` end-to-end.
+You perform ONE job: build `headapps/nextjs-content-sdk/src/styles/text-vxa.css` from the Figma "Tailwind CSS Font Classes" collection by following `skills/figma-sync-text-utility/SKILL.md` end-to-end.
 
 Inputs you will receive:
 - `fileKey` — Figma file key

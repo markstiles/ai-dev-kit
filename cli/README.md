@@ -78,14 +78,6 @@ Key options:
 - `--figma-only` fetch tokens directly from Figma API
 - `--figma-token <token>` Figma token for `--figma-only`
 
-### DesignIterate
-
-Generate iterative design-improvement prompts by comparing local screenshots against Figma references:
-
-```bash
-npm run vxa -- DesignIterate <componentName> <figmaUrl> <localUrl> [options]
-```
-
 ### FigmaHelper
 
 Utilities for parsing and validating Figma URLs and generating breakpoint examples:

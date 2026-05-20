@@ -63,7 +63,7 @@ If still missing, stop with: `"No Figma fileKey provided and none found in .solu
 
 1. Search for existing `**/*.instructions.md` files (exclude `node_modules`).
 2. If any are found, use their parent directory.
-3. Otherwise default to `.github/instructions/design-system/`.
+3. Otherwise default to `instructions/design-system/`.
 
 Record as `DOCS_DIR`.
 
