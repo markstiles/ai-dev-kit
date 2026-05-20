@@ -43,3 +43,4 @@ mcp-oauth-config/
 ide/
 command-history-state.json
 config.json
+hooks/mlflow-tracker.json
