@@ -376,9 +376,9 @@ Files created/updated:
   - .solution/developer-config.json
   - headapps/nextjs-content-sdk/.env.local
   - README.md (Project Management section)
-  - instructions/setup/setup.instructions.md
-  - instructions/setup/troubleshooting.instructions.md
-  - instructions/setup/environment-matrix.instructions.md
+  - instructions/setup/setup.instructions.md (skipped if already exists)
+  - instructions/setup/troubleshooting.instructions.md (skipped if already exists)
+  - instructions/setup/environment-matrix.instructions.md (skipped if already exists)
 
 Project details:
   Jira:      <KEY>

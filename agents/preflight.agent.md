@@ -282,23 +282,6 @@ When a check fails, include the matching remediation steps in the output so the 
 
 ## Output
 
-### Session Memory
-
-After all checks complete, persist validated configuration to `.solution/projects/project-config.md` so downstream agents and skills can read it without repeating lookups. Write the file with this format:
-
-```markdown
-# Session Config
-
-- **jiraProjectKey**: {validated project key from Check 4}
-- **jiraCloudId**: {cloudId returned by `getAccessibleAtlassianResources` in Check 3}
-- **figmaConnected**: {true/false based on Check 3}
-- **figmaPlan**: {plan from `figma/whoami` in Check 3}
-- **figmaSeat**: {seat from `figma/whoami` in Check 3}
-- **confluenceConfigured**: {true/false based on Check 3}
-- **skipSitecoreItems**: {value from Check 7 developer-config}
-- **skipComponentTests**: {value from Check 7 developer-config}
-```
-
 ### Result Table
 
 Return exactly this format — nothing else:

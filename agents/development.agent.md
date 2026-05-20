@@ -63,8 +63,7 @@ Use the runSubagent tool to call the Preflight agent with prompt:
 The Preflight agent will:
 - Run all environment checks (CLI env, dependencies, MCP servers, Jira project key, project knowledge)
 - Initialize MCP connections by probing Figma (`whoami`) and Atlassian (`lookupJiraAccountId`) servers
-- Write MCP seat/plan metadata to `.solution/developer-config.json` (Check 6)
-- Persist validated session config to `.solution/projects/project-config.md`
+- Write MCP seat/plan metadata and session config to `.solution/developer-config.json` (Check 6)
 - Return a structured pass/fail table
 
 **MCP initialization happens during Preflight** — you don't need to probe MCP servers separately. The developer-config.json file will contain the seat status that determines whether Path A (Figma Desktop) or Path B (manual export) should be used for design token extraction.
@@ -231,7 +230,7 @@ Delegate to the **ticket-variable-gatherer** sub-agent. Invoke via the `runSubag
 Use the runSubagent tool to call the ticket-variable-gatherer agent with prompt:
   Run the ticket-variable-gatherer with:
     ticketKeys: {space-separated list of ticket keys}
-    jiraProjectKey: {key from .solution/projects/project-config.md}
+    jiraProjectKey: {key from .solution/project-config.json}
   Return the full structured output for each ticket, including the suggested build order.
 ```
 

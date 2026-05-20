@@ -135,7 +135,7 @@ The user provides a Jira ticket key and requests test content or content populat
 
 **BLOCKING:** Do not fetch the Jira ticket, look up renderings, or run any CLI/MCP commands until the environment is confirmed. The environment determines which tools, commands, and workflow steps apply.
 
-Store all gathered values in `.solution/projects/project-config.md` for reuse.
+Store `siteContentPath` and environment in `.solution/developer-config.json` for reuse.
 
 **Workflow (Mode 1 — Local):**
 1. Confirm environment is `local` — all inputs collected before reading the ticket or running any commands
@@ -329,7 +329,7 @@ Step 3 — If found, store the existing itemId as testsPageId
 
 ## Variable Resolution
 
-Before creating content, you need these variables. Check `.solution/projects/project-config.md` first.
+Before creating content, you need these variables. Check `.solution/developer-config.json` first.
 
 ### Mode 1 Variables (Local CLI)
 
