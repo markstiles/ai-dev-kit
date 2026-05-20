@@ -1,0 +1,5 @@
+ipykernel
+mlflow
+pandas
+scikit-learn
+pytest

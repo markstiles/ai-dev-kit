@@ -1,0 +1,40 @@
+cli/src/__mocks__/
+cli/src/__tests__/
+evaluations/.env/
+
+# Per-session MLflow state files (cross-process trace context)
+.mlflow_state_*.json
+.mlflow_session_state.json
+
+# Temporary test/diagnostic scripts
+_diag.py
+_e2e_test.py
+__pycache__/
+.mlflow_event_log.jsonl
+
+# Build output
+dist/
+
+# Dependencies
+node_modules/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Environment variables
+.env
+.env.local
+
+# IDE files
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.temp

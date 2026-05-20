@@ -1,0 +1,395 @@
+---
+name: figma-extract-tokens
+description: "Phase 1 of the design-system sync pipeline. Transforms `.solution/collections/*.json` (written by figma-fetch-collections) into VXA theme CSS files. **No Figma access.** Dispatched by the @DesignSystem orchestrator."
+---
+
+# Figma Extract Tokens
+
+Extracts design variables from Figma and writes two categories of output:
+
+1. **Design system instruction files** — `.instructions.md` docs that AI agents read to understand the token system
+2. **VXA theme CSS files** — production CSS consumed by the application at runtime
+
+Supports two operation modes detected automatically:
+Operates in two modes:
+- **Bootstrap** — instruction files and theme CSS don't exist yet → full creation
+- **Sync** — files already exist → diff and update only changed values
+
+The input is always the same: the three required JSON files in `.solution/collections/` (`color-theming.json`, `color-semantics.json`, `tailwind-css-classes.json`) written by the upstream `figma-fetch-collections` skill. This skill never calls Figma MCP tools.
+
+Execute every step below autonomously. Do not just describe the steps — run the tools, read the output, and write the files.
+
+---
+
+## State binding (when invoked by the @DesignSystem orchestrator)
+
+This skill is the `tokens` phase of the `@DesignSystem` Ralph loop. When invoked by the orchestrator:
+
+1. **Pre-check:** read `.solution/design-system-state.json`. Confirm `phases.fetch.status === "complete"`. Pull `docsDir` and `fileKey` from the state file (these override anything in `project-config.json` if they differ). Capture `phases.fetch.collectionsHash` for use in the post-write state record.
+2. **Set status to `in-progress`** before doing any work:
+   ```
+   vxa design-system:state set --phase tokens --status in-progress
+   ```
+3. **Post-write:** after Step 5 (sync) and the unit guard in Step 3 succeed, run **Step 7 — Update the state file** below to record `tokenHash`, `themeFiles`, `instructionFiles`, and the audit gate result.
+
+When invoked **directly** by a user (legacy / standalone mode), skip the state-binding steps. Detect by checking whether `.solution/design-system-state.json` exists and whether `phases.fetch.status === "complete"` — if either is false, stop with: `"Token transform requires the fetch phase to have completed. Run @DesignSystem to fetch collections first."`
+
+---
+
+## Pre-flight
+
+### Detect operation mode
+
+Check whether `headapps/nextjs-content-sdk/src/styles/themes/brand-*.css` exists.
+
+- **No** → **Bootstrap** — create theme CSS
+- **Yes** → **Sync** — diff and update changed values only
+
+Report the detected mode before proceeding.
+
+> **Note:** This skill writes theme CSS only. Token instruction docs (`colors.instructions.md`, `spacing.instructions.md`, `typography.instructions.md`) are generated later by `generate-component-rules` so they can co-evolve with the actual component code that consumes them.
+
+### Resolve paths
+
+If invoked by `init-design-system`, use the `OUTPUT_DIR` passed explicitly. Otherwise:
+
+- **Theme CSS**: Always `headapps/nextjs-content-sdk/src/styles/themes/`
+- **Globals CSS**: Always `headapps/nextjs-content-sdk/src/styles/globals.css`
+
+---
+
+## Step 1 — Read collection JSON files
+
+Read these files from `.solution/collections/`:
+
+- `color-theming.json`
+- `color-semantics.json`
+- `tailwind-css-classes.json`
+
+If any file is missing or unparseable → stop with: `"Required collection file <name> is missing or invalid. Re-run the fetch phase."` Do NOT attempt to fetch from Figma — that responsibility moved to `figma-fetch-collections`.
+
+Build the same normalized structure that the previous cascade produced — the `collections[]` array with `name`, `modes`, `variables` — by reading each file's `collectionName`, `modes` array, and `variables` map. The shape downstream consumers expect is unchanged; only the source moved from a live MCP call to a local disk read.
+
+### Normalized data shape
+
+For reference, the in-memory structure built from the collection files looks like:
+
+```json
+{
+  "collections": [
+    {
+      "name": "Color Semantics",
+      "modes": ["brand-a", "brand-a-dark", "brand-b", "brand-b-dark"],
+      "variables": [
+        { "name": "color/primary", "resolvedType": "COLOR", "valuesByMode": { "brand-a": "#D1563C" } }
+      ]
+    }
+  ]
+}
+```
+
+Report the count of collections and total variables read so the user knows the input size.
+
+### Categorize variables
+
+Group all variables by `resolvedType` and name prefix:
+
+| Prefix / Type | Category | Output target |
+|---|---|---|
+| `color/*` (COLOR) | colors | theme CSS + inline.css |
+| `spacing/*` (FLOAT) | spacing | theme CSS + inline.css |
+| `radius/*` or `border-radius/*` (FLOAT) | radii | theme CSS + inline.css |
+| `fontSize/*` or `font-size/*` (FLOAT) | typography — sizes | theme CSS + inline.css |
+| `fontFamily/*` or `font-family/*` (STRING) | typography — families | theme CSS + inline.css |
+| `fontStyle/*` (STRING) | typography — styles | theme CSS |
+| `fontWeight/*` or `font-weight/*` (FLOAT) | typography — weights | theme CSS + inline.css |
+| `lineHeight/*` or `line-height/*` (FLOAT) | typography — line heights | theme CSS + inline.css |
+| `letterSpacing/*` or `letter-spacing/*` (FLOAT) | typography — tracking | theme CSS + inline.css |
+| `blur/*` (FLOAT) | blur | theme CSS + inline.css |
+| `borderWidth/*` or `border-width/*` (FLOAT) | border widths | theme CSS + inline.css |
+| `breakpoint/*` (FLOAT) | breakpoints | theme CSS + inline.css (as static rem literals) |
+| `container/*` (FLOAT) | container widths | theme CSS + inline.css (as static rem literals) |
+| `min-width/*` (FLOAT) | min-width scale | theme CSS + inline.css |
+| `max-width/*` (FLOAT) | max-width scale | theme CSS + inline.css |
+| `width/*` (FLOAT) | width scale | theme CSS + inline.css |
+| `height/*` (FLOAT) | height scale | theme CSS + inline.css |
+| `shadow/*` | shadows | visual reference only (no CSS var) |
+| `disabled` (FLOAT) | disabled opacity | theme CSS + inline.css |
+
+**Breakpoints and containers** — Tailwind requires literal rem values for `@breakpoint`/`@container` queries (it cannot resolve `var()` refs). Write the computed rem value directly: `--breakpoint-md: 52.125rem` (derived from `breakpoint/md = 834px ÷ 16`). Do not write `var(--vxa-breakpoint-md)` for these two categories in `inline.css`.
+
+**min-width, max-width, width, height** — These create custom Tailwind sizing utilities beyond the default scale. The Figma token name becomes the Tailwind suffix: `max-width/113` → `max-w-113`. Write as `var()` refs in `inline.css` like colors and spacing.
+
+### Identify modes
+
+From the variable collections, extract all unique mode names. Classify each:
+
+| Mode name pattern | Classification |
+|---|---|
+| Contains "dark" | Dark variant of the base mode (e.g., `brand-a-dark` → dark variant of `brand-a`) |
+| Everything else | Light/default mode → becomes a theme file |
+
+Build a mode map:
+```
+brand-a       → brand-a.css (light)
+brand-a-dark  → brand-a-dark.css (dark, inherits from brand-a)
+brand-b       → brand-b.css (light)
+brand-b-dark  → brand-b-dark.css (dark, inherits from brand-b)
+```
+
+---
+
+## Step 2 — Write canonical token JSON
+
+After Step 1 confirms the three required collection files are present, serialize them into the canonical union document `.solution/figma-tokens.json`. This file is the single source of truth that the deterministic writer consumes.
+
+Use the normalizer's `--collections-dir` flag — it reads every `*.json` file in `.solution/collections/` and treats each as one collection:
+
+```bash
+npx vxa figma:normalize-export \
+  --collections-dir .solution/collections/ \
+  --file-key <fileKey> \
+  --theme-collections "Color Theming" "Color Semantics" \
+  --output .solution/figma-tokens.json
+```
+
+The `--theme-collections` flag restricts which collections may register theme-mode bindings (i.e. generate a `themes/*.css` file per mode). Only color collections — `"Color Theming"` and `"Color Semantics"` — should produce theme files. Without this flag, any multi-mode collection (including `"Tailwind CSS Classes"` with breakpoint modes like `xs-sm`, `md-lg`, `xl-2xl-3xl`) would generate spurious theme files.
+
+The canonical schema is defined in `packages/cli/src/figma/tokenSchema.ts`. Do not hand-construct it — always go through `figma:normalize-export`.
+
+---
+
+## Step 3 — Write VXA theme CSS files
+
+**BLOCKING:** Theme CSS emission is delegated to the deterministic writer. Do NOT hand-write theme CSS, do NOT call `node` to generate CSS, do NOT use `sed`/`awk`/string templating to build theme files. The only sanctioned way to produce `themes/*.css` is the CLI command below.
+
+### Run the writer
+
+```bash
+npx vxa figma:write-theme-files \
+  --input .solution/figma-tokens.json \
+  --output headapps/nextjs-content-sdk/src/styles/themes
+```
+
+The writer:
+- Resolves modes per theme (brand-a, brand-a-dark, brand-b, brand-b-dark) and aliases (with cycle detection).
+- Converts `{r,g,b,a}` to OKLCH using the canonical `hexToOklch()` utility.
+- Converts pixel values to rem at base 16 (configurable via `--rem-base`).
+- Maps `fontFamily/*` to `var(--g-font-*)` runtime variables (prefix configurable via `--font-runtime-prefix`).
+- Emits one file per theme plus `inline.css` (the Tailwind v4 `@theme inline` bridge).
+- Produces byte-identical output for byte-identical input — re-running with no JSON change yields zero diff.
+
+Use `--dry-run` to preview which files would change before committing. Use `--themes brand-a,brand-a-dark` to scope a partial sync (e.g. when only a subset of brands is in the extraction).
+
+The writer's selector convention, file headers, ordering, and the `inline.css` mapping rule (`--vxa-{name}` → `--{name}`) are owned by `packages/cli/src/figma/cssEmitter.ts` and `inlineEmitter.ts`. To change formatting or naming, change the writer + its golden tests — never patch the generated CSS by hand.
+
+### Selective write — out-of-scope themes
+
+The writer only emits themes present in the canonical JSON's `modes` map. Theme files in the output directory whose base name is NOT in that map are left untouched (e.g. `brand-c.css` from a different source survives a `brand-a/b` extraction). No additional gating is required from this skill.
+
+Report the writer's stdout to the user — it lists every file written and skipped.
+
+### Update `globals.css` imports
+
+Read `globals.css` and ensure all in-scope theme files are imported. Add missing imports for newly created theme files. Do not remove imports for out-of-scope themes — they belong to a different source. Do not reorder or modify anything below the import block.
+
+```css
+@import "tailwindcss";
+@import "./themes/brand-a.css";
+@import "./themes/brand-a-dark.css";
+@import "./themes/brand-b.css";
+@import "./themes/brand-b-dark.css";
+@import "./themes/inline.css";
+@import "./text-vxa.css";
+```
+
+### Post-write validation — fileKey gate
+
+After the writer completes, verify the `@figmaFileKey` header in each in-scope theme file matches the active `fileKey` from the state file. This catches the case where the writer ran but produced stale headers (e.g. wrong `--file-key` was passed to the normalizer).
+
+```js
+// Run with node
+const fs = require('fs');
+const path = require('path');
+const state = JSON.parse(fs.readFileSync('.solution/design-system-state.json', 'utf8'));
+const expected = state.fileKey;
+const themesDir = 'headapps/nextjs-content-sdk/src/styles/themes';
+const stale = [];
+for (const file of fs.readdirSync(themesDir)) {
+  if (!file.endsWith('.css') || file === 'inline.css') continue;
+  const css = fs.readFileSync(path.join(themesDir, file), 'utf8');
+  const match = css.match(/@figmaFileKey\s+(\S+)/);
+  if (!match || match[1] !== expected) {
+    stale.push({ file, found: match ? match[1] : 'MISSING', expected });
+  }
+}
+if (stale.length) {
+  console.error('FAIL — stale fileKey headers:', JSON.stringify(stale, null, 2));
+  process.exit(1);
+} else {
+  console.log('All theme files have correct @figmaFileKey');
+}
+```
+
+If any files fail this check, do NOT mark the phase as `complete`. Set `phases.tokens.status` to `failed` with an error message describing the stale files and surface the failure to the orchestrator.
+
+The legacy unit guard (px-leak / `[object Object]` scan) is no longer required — the deterministic writer's converters cannot emit either failure mode, and the conditions are covered by the writer's unit tests.
+
+---
+
+## Step 4 — Sync mode specifics
+
+When operating in **sync mode** (theme CSS already exists):
+
+### Theme CSS sync
+
+The deterministic writer (Step 3) is idempotent — re-running with unchanged input produces zero diff, and re-running with changed input produces only the necessary updates. There is no manual diff/merge logic to perform; just rerun `vxa figma:write-theme-files` against the updated `.solution/figma-tokens.json`.
+
+The writer does not preserve hand-edited additions in theme CSS. If the project has historically added variables outside the writer's category map, those additions belong in Figma (so the next sync includes them) or in a separate non-writer-managed CSS file. Do NOT hand-edit a writer-generated `themes/*.css` file to keep custom variables alive.
+
+> **Token instruction docs are not this skill's responsibility.** They are generated by `generate-component-rules` from `.solution/figma-tokens.json` (the canonical JSON written in Step 2). Re-running this skill with new tokens automatically refreshes that source — the next `componentRules` run picks up the changes when the user explicitly regenerates the docs.
+
+---
+
+## Step 5 — Report
+
+```
+✅ Design tokens transformed from .solution/collections/
+
+Mode: [bootstrap / sync]
+Source: .solution/collections/ ([N] collection files, [M] total variables)
+
+Figma collections processed:
+  • [Collection Name] — [N] variables, modes: [mode1, mode2, ...]
+
+Theme CSS files:
+  • themes/brand-a.css — [N] variables [created / updated (M changed, K added)]
+  • themes/brand-a-dark.css — [N] color overrides [created / updated]
+  • themes/brand-b.css — [N] variables [created / updated]
+  • themes/brand-b-dark.css — [N] color overrides [created / updated]
+  • themes/inline.css — [N] Tailwind mappings [created / updated]
+
+globals.css: [no changes / added N imports]
+```
+
+---
+
+## Step 6 — Update the design-system state file (orchestrator-invoked only)
+
+If this skill was launched by the `@DesignSystem` orchestrator (state file exists and `phases.fetch.status === "complete"`), record the result so the orchestrator can advance.
+
+### 6a — Compute `tokenHash`
+
+Hash the canonical JSON of all extracted Figma variables (after the normalization in Step 1, BEFORE rendering CSS). Use the deterministic CLI hasher so re-runs produce identical output:
+
+```bash
+# Write the normalized extraction to a temp file, then hash it
+node -e 'process.stdout.write(JSON.stringify(<normalized-extraction>))' > /tmp/vxa-tokens.json
+TOKEN_HASH=$(npx vxa design-system:state hash --input /tmp/vxa-tokens.json)
+```
+
+The hash output looks like `sha256:abc123…`.
+
+### 6b — Run the audit gate
+
+The audit gate confirms that no source file references a `--vxa-*` variable that does not exist as a declaration in the freshly written theme CSS. Run:
+
+```bash
+npx vxa audit:token-refs --root headapps/nextjs-content-sdk --json > /tmp/vxa-token-refs.json
+```
+
+Exit code 0 = pass; exit code 1 = unresolved refs (full list in `unresolved[]`). If the gate fails, **do not advance the phase to `complete`** — write `failed` instead and surface the missing refs so the orchestrator stops the loop.
+
+### 6b.1 — Cross-brand parity check + missing-variable fallbacks
+
+After the audit gate passes, run the parity check to find tokens that exist in one brand but are missing or zero in another. Auto-write fallbacks and log one issue per finding so the design team can resolve them:
+
+```bash
+npx vxa audit:theme-parity \
+  --root headapps/nextjs-content-sdk \
+  --write-fallbacks \
+  --log-issues \
+  --source figma-extract-tokens
+```
+
+Each finding is appended to `knownIssues[]` with `category=missing-var`, the affected `--vxa-*` token in `ref`, and a `suggestedAction` ("Define in Figma" or "Confirm fallback matches design intent"). Fallback rules (in priority order): copy from sibling-mode (e.g. brand-a-dark fills from brand-a) → copy from sibling brand → name-pattern (`destructive`/`success`/`warning`/`info`/`*-foreground`/`*-hover`) → generic default. Written values are flagged in CSS with a `/* TODO: missing in Figma … */` comment.
+
+This step is non-blocking: parity findings do not fail the phase. The team reviews them via `vxa design-system:state issue list --category missing-var --json`.
+
+### 6c — Write the result to state
+
+**Success path:**
+
+```bash
+vxa design-system:state set --phase tokens --status complete \
+  --field tokenHash="$TOKEN_HASH" \
+  --field lastFetchHash="$FETCH_HASH" \
+  --field 'themeFiles=["headapps/nextjs-content-sdk/src/styles/themes/brand-a.css","headapps/nextjs-content-sdk/src/styles/themes/brand-a-dark.css","headapps/nextjs-content-sdk/src/styles/themes/brand-b.css","headapps/nextjs-content-sdk/src/styles/themes/brand-b-dark.css"]' \
+  --field 'auditGate.command=vxa audit:token-refs' \
+  --field auditGate.passed=true \
+  --field 'auditGate.missingRefs=[]'
+```
+
+Where `$FETCH_HASH` is the value captured from `phases.fetch.collectionsHash` during the pre-check (Step 31 of state binding). Recording it here is what enables the orchestrator's dirty-check guard to skip future `tokens` runs when the upstream collection files haven't changed.
+
+Substitute the actual list of in-scope theme files (from Step 3's "Theme write scope" report). The `instructionFiles` field is intentionally omitted — token instruction docs are written by `generate-component-rules` in the `componentRules` phase, not here.
+
+**Failure path (audit gate failed):**
+
+```bash
+vxa design-system:state set --phase tokens --status failed \
+  --field errorMessage='Audit gate failed: missing CSS var declarations' \
+  --field tokenHash="$TOKEN_HASH" \
+  --field 'auditGate.command=vxa audit:token-refs' \
+  --field auditGate.passed=false \
+  --field 'auditGate.missingRefs=["--vxa-color-destructive", ...]'
+```
+
+### 6d — Same-hash short-circuit (sync mode)
+
+If the state file already has `phases.tokens.tokenHash` and it equals the hash computed in 6a:
+- The token JSON is unchanged since the last sync.
+- Skip writing CSS files (they're already up to date), but still re-run the audit gate.
+- Write the same hash back with status `complete` (idempotent) so `lastSyncedAt` updates.
+
+Report this in Step 5 as `Mode: sync — no token changes detected (hash match)`.
+
+---
+
+## Troubleshooting
+
+| Issue | Fix |
+|---|---|
+| Collection file missing (`color-theming.json` etc.) | Re-run the `fetch` phase. Token transforms never reach into Figma. |
+| Collection file appears stale | Delete `.solution/collections/<name>.json` and re-run `fetch`. |
+| Mode names don't match existing theme files | Normalize to kebab-case; ask user to confirm mapping |
+| OKLCH values look wrong | Verify hex input is valid 6-digit hex (e.g., `#D1563C`). Check for alpha channel. |
+| New theme not applied | Ensure `globals.css` has the `@import` for the new theme file |
+| Tailwind utilities not generated | Check that `inline.css` has the `@theme inline` entry for the variable |
+| Dark mode not working | Verify `@custom-variant dark (&:is(.dark *))` exists in `globals.css` |
+| Popovers/modals unstyled | Verify theme selector uses `html:has(.{mode})` pattern |
+
+---
+
+## Final validation gate
+
+Before marking the `tokens` phase `complete`, run the theme audit:
+
+```
+npx vxa audit:generated-css --themes
+```
+
+If it reports **errors**, do NOT mark the phase complete. Surface the output to the user and stop. The `vxa design-system:state set --phase tokens --status complete` command will refuse the transition automatically (and exit 1) when error-severity findings exist in `themes/brand-*.css`. Only `--force` bypasses this — never use `--force` to ship known-broken CSS.
+
+> The `audit:instruction-docs` audit is run by `generate-component-rules` in the `componentRules` phase, not here.
+
+Warnings (e.g. `@figmaFileKey` mismatch, dark/light parity gaps) do not block the phase but should be reported and tracked via `npx vxa design-system:state issue add`.
+
+---
+
+## Hard rules
+
+1. **No ad-hoc tmp scripts.** Never leave `.solution/tmp-*` or repo-root `tmp-*` files behind. If a one-off probe script is genuinely unavoidable, delete it before this skill returns. Prefer existing CLI commands (`npx vxa color:*`, `npx vxa figma:*`) for color/token introspection — do not create parallel one-off scripts.
+2. **State writes go through the CLI.** Update `.solution/design-system-state.json` via `npx vxa design-system:state ...` only. Do not edit the JSON directly or via `node --input-type=module` heredocs.
+3. **Theme CSS emission goes through `vxa figma:write-theme-files`.** Never hand-write `themes/*.css` or `themes/inline.css`. Never use `node`, `sed`, `awk`, or string templating to generate theme files. Format, ordering, OKLCH conversion, px→rem conversion, and the `inline.css` mapping are owned by the writer + its golden tests. To change any of those, change the writer; do not patch generated CSS.
+4. **Never call Figma MCP tools.** All Figma access happens in `figma-fetch-collections`. If a token value is missing, re-run `fetch` — do not work around it here.
