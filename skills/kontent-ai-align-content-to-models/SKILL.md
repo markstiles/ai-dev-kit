@@ -23,7 +23,7 @@ After a successful export and after generating the `kontent-ai-models-and-fields
   - `strategies.Page node.references` — Page node reference fields that map directly from specific page-heading DOM regions (Image main, Images additional), not from generic component classes.
   - `_status: "partial"` on any entry means its selectors are unvalidated against enough pages; the engine should warn and skip rather than silently applying the rule.
   - Do not re-derive these rules from scratch. When you encounter a component class that has no entry, add the entry to the file as part of the alignment output.
-- Project-specific configuration or model mappings defined in `.github/instructions/client-specific/`.
+- Project-specific configuration or model mappings defined in `instructions/client-specific/`.
 
 ## Process
 1. **Evaluate Target Type:** Determine if the HTML file represents a generic layout page (`Page node`) or a specific specialized type (`Lesson`, `Instrument`, `Event`) using client-specific matching rules.

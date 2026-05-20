@@ -407,7 +407,7 @@ const items = datasource?.items?.results ?? [];
 ))}
 ```
 
-Read `.github/instructions/component-files/nextjs-guidelines.instructions.md` for the full decision guide on when to use each.
+Read `instructions/component-files/nextjs-guidelines.instructions.md` for the full decision guide on when to use each.
 
 ---
 

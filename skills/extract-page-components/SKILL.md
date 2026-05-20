@@ -32,7 +32,7 @@ Also read `headapps/nextjs-content-sdk/src/lib/component-map.ts` to understand w
 
 ### Load VXA instruction context
 
-Read `.github/instructions/component-files/nextjs-guidelines.instructions.md` to understand VXA component conventions. This informs how components are structured and what CSS patterns to apply during build.
+Read `instructions/component-files/nextjs-guidelines.instructions.md` to understand VXA component conventions. This informs how components are structured and what CSS patterns to apply during build.
 
 ### Get URL and depth
 

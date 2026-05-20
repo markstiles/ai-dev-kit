@@ -23,7 +23,7 @@ The diagnostician analyses; this skill executes. The split keeps diagnosis read-
 ## When NOT to Use
 
 - For general code edits — use the default agent
-- To edit non-workflow files (anything outside `.github/`)
+- To edit non-workflow files (anything outside `agents/`, `skills/`, `instructions/`, or `copilot-instructions.md`)
 - Without a diagnostic report — patches must originate from the diagnostician, not be invented here
 
 ---
@@ -57,8 +57,8 @@ Build a numbered table:
 ```
 | # | Severity | File | Change | Rationale |
 |---|----------|------|--------|-----------|
-| 1 | Critical | .github/agents/preflight.agent.md | Add Check 6 | developer-config never created |
-| 2 | High     | .github/skills/init-design-system/SKILL.md | Add CC short-circuit note | Phase 1.8 wastes calls |
+| 1 | Critical | agents/preflight.agent.md | Add Check 6 | developer-config never created |
+| 2 | High     | skills/init-design-system/SKILL.md | Add CC short-circuit note | Phase 1.8 wastes calls |
 ```
 
 ### Step 2 — Pre-flight each patch
@@ -67,7 +67,7 @@ Before presenting, validate every patch:
 
 - **File exists?** If not, mark `(target missing — needs `create` not `edit`)`.
 - **Old text exists exactly once?** Use `grep_search` with the diff's pre-image. If 0 or >1 matches, flag `(context drift — apply manually)`.
-- **Outside workflow scope?** If the patch targets a file outside `.github/`, refuse and surface in a "Skipped" list.
+- **Outside workflow scope?** If the patch targets a file outside `agents/`, `skills/`, `instructions/`, or `copilot-instructions.md`, refuse and surface in a "Skipped" list.
 
 Findings that fail pre-flight do not get applied — only flagged.
 
@@ -112,9 +112,9 @@ Emit a final table:
 ```
 | # | File | Result | Notes |
 |---|------|--------|-------|
-| 1 | .github/agents/preflight.agent.md | APPLIED | 2 hunks |
-| 2 | .github/skills/init-design-system/SKILL.md | APPLIED | 1 hunk |
-| 3 | .github/agents/setup.agent.md | FAILED | context drift — old block already changed |
+| 1 | agents/preflight.agent.md | APPLIED | 2 hunks |
+| 2 | skills/init-design-system/SKILL.md | APPLIED | 1 hunk |
+| 3 | agents/setup.agent.md | FAILED | context drift — old block already changed |
 ```
 
 Plus a one-paragraph summary:
@@ -126,7 +126,7 @@ Plus a one-paragraph summary:
 ## Constraints
 
 - **Confirm-before-write** — never apply a patch without explicit per-finding approval (Step 3).
-- **Workflow scope only** — refuse patches outside `.github/` (no source code, no `package.json`, no env files).
+- **Workflow scope only** — refuse patches outside `agents/`, `skills/`, `instructions/`, and `copilot-instructions.md` (no source code, no `package.json`, no env files).
 - **No invention** — never modify a patch's content. If the diff is wrong, refuse it and surface the issue.
 - **No cascading edits** — if applying patch N reveals a new issue, do not auto-fix it. Note it for the next diagnostic run.
 - **Atomic per-file** — when batching multiple patches per file, all-or-nothing: if any sub-patch fails, revert all hunks for that file.

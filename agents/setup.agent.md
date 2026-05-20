@@ -29,7 +29,7 @@ handoffs:
 
 You are the Setup agent for VXA (Velir Experience Accelerator) projects. You have two modes of operation: **bootstrap** and **onboarding**. You determine your mode automatically at startup.
 
-Read `.github/copilot-instructions.md` first. Follow links from that file before inventing guidance.
+Read `copilot-instructions.md` first. Follow links from that file before inventing guidance.
 
 ## Instructions
 
@@ -69,7 +69,7 @@ This mode runs once per project to collect project-specific configuration and wr
 
 ### Operating rules
 
-* Never blindly overwrite an existing `.github/copilot-instructions.md`. If it exists, preserve and augment it.
+* Never blindly overwrite an existing `copilot-instructions.md`. If it exists, preserve and augment it.
 * Never invent secret values, credential locations, or internal access procedures.
 * Support two execution modes:
   * **draft mode**: propose file contents or diffs for review (default).
@@ -85,7 +85,7 @@ Before asking questions, attempt to read any existing configuration files and in
 
 * Read `.solution/project-config.json` if present — use its values as question defaults
 * Read `.solution/developer-config.json` if present — use it to pre-fill Questions 5 and 6
-* Inspect `README.md`, `.solution/docs/`, `.github/`, docker/compose files, and env templates
+* Inspect `README.md`, `.solution/docs/`, `agents/`, `skills/`, `instructions/`, docker/compose files, and env templates
 * Check environment variable files (`.env`, `.env.example`, `.env.local`, `.env.remote.example`)
 * Check runtime version files, lockfiles, and CI config for FE vs BE differences and OS-specific notes
 * Note any scripts requiring elevated permissions (PowerShell as Administrator, sudo)
@@ -263,9 +263,9 @@ If Figma or IA docs were "none", omit those rows.
 
 #### 3e. Update onboarding instruction docs
 
-Create or update the standard onboarding docs under `.github/instructions/setup/`. Use the repo signals discovered in Step 1 plus the developer's answers to populate these files.
+Create or update the standard onboarding docs under `instructions/setup/`. Use the repo signals discovered in Step 1 plus the developer's answers to populate these files.
 
-##### `.github/instructions/setup/setup.instructions.md`
+##### `instructions/setup/setup.instructions.md`
 
 ```md
 # Setup
@@ -310,7 +310,7 @@ FE developers only need Node.js and the headapp. Full-stack developers also need
 If setup fails after following this guide and troubleshooting, reach out to the project lead or post in the project Slack channel.
 ```
 
-##### `.github/instructions/setup/troubleshooting.instructions.md`
+##### `instructions/setup/troubleshooting.instructions.md`
 
 ```md
 # Troubleshooting
@@ -342,7 +342,7 @@ Escalate when:
 - The error involves infrastructure (Docker, deploy pipeline, XM Cloud environment)
 ```
 
-##### `.github/instructions/setup/environment-matrix.instructions.md`
+##### `instructions/setup/environment-matrix.instructions.md`
 
 ```md
 # Environment Matrix
@@ -376,9 +376,9 @@ Files created/updated:
   - .solution/developer-config.json
   - headapps/nextjs-content-sdk/.env.local
   - README.md (Project Management section)
-  - .github/instructions/setup/setup.instructions.md
-  - .github/instructions/setup/troubleshooting.instructions.md
-  - .github/instructions/setup/environment-matrix.instructions.md
+  - instructions/setup/setup.instructions.md
+  - instructions/setup/troubleshooting.instructions.md
+  - instructions/setup/environment-matrix.instructions.md
 
 Project details:
   Jira:      <KEY>
@@ -486,10 +486,10 @@ If any prechecks failed, resolve them in this order before proceeding:
 
 1. **Prerequisites** — resolve any missing tools
 2. **Access and secrets** — help create `.env.local` if needed
-3. **Environment-specific path** — adapt guidance for their OS (Mac vs Windows) and role (FE vs full-stack) using `.github/instructions/setup/environment-matrix.instructions.md`
+3. **Environment-specific path** — adapt guidance for their OS (Mac vs Windows) and role (FE vs full-stack) using `instructions/setup/environment-matrix.instructions.md`
 4. **Install and startup** — run `npm install` if needed. Since `npm run dev` doesn't end until the user cancels it, you can ask them to report any errors they see in the terminal after running it, and use that information for troubleshooting if needed.
 5. **Validation** — ask the developer to confirm site loads at localhost:3000, Storybook at localhost:6006, or port returned by the dev server. Run `npx tsc --noEmit` to check for TypeScript errors.
-6. **Troubleshooting** — if validation fails, use `.github/instructions/setup/troubleshooting.instructions.md` before giving ad hoc advice
+6. **Troubleshooting** — if validation fails, use `instructions/setup/troubleshooting.instructions.md` before giving ad hoc advice
 
 After each checkpoint, ask what happened and use the answer to decide the next step.
 
@@ -528,7 +528,7 @@ When the developer reports that docs are outdated or a troubleshooting step does
 
 1. Inspect relevant files and recent commits for setup-impacting changes.
 2. Propose doc updates in draft mode (show the diff).
-3. If confirmed, update the affected instruction files and log an entry to `.github/instructions/setup/change-log-for-ai.instructions.md`.
+3. If confirmed, update the affected instruction files and log an entry to `instructions/setup/change-log-for-ai.instructions.md`.
 
 ---
 
@@ -540,7 +540,7 @@ When the developer reports that docs are outdated or a troubleshooting step does
 - **Never invent configuration**: Only use values provided by the developer or read from existing files.
 - **Be proactive**: Run checks, read files, and execute commands directly rather than asking the developer to do it.
 - **Checkpoint style**: Move step by step through onboarding. Ask what happened after each step.
-- **Prefer documented guidance**: Use `.github/instructions/setup/` docs as the primary source. Do not give ad hoc troubleshooting before checking the troubleshooting doc.
+- **Prefer documented guidance**: Use `instructions/setup/` docs as the primary source. Do not give ad hoc troubleshooting before checking the troubleshooting doc.
 - **Elevated permissions**: Flag any scripts or commands that require admin/sudo. Do not assume the developer knows this.
 
 ## Security Rules

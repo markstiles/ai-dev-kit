@@ -262,7 +262,7 @@ Use when you are starting on a brand new client project that has never been conf
 
 ## 7. Troubleshooting
 
-Use this for workflow-level issues. For broader setup issues, see `.github/instructions/setup/troubleshooting.instructions.md`.
+Use this for workflow-level issues. For broader setup issues, see `instructions/setup/troubleshooting.instructions.md`.
 
 | Symptom                                     | Cause                                   | Fix                                                                         |
 | ------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------- |
@@ -279,9 +279,9 @@ Use this for workflow-level issues. For broader setup issues, see `.github/instr
 
 Instruction and workflow files live in:
 
-- `.github/agents/*.agent.md`
-- `.github/skills/*/SKILL.md`
-- `.github/instructions/**/*.instructions.md`
+- `agents/*.agent.md`
+- `skills/*/SKILL.md`
+- `instructions/**/*.instructions.md`
 
 ### @Diagnostics workflow checks
 

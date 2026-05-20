@@ -257,8 +257,8 @@ When a check fails, include the matching remediation steps in the output so the 
 | Failure | Remediation |
 |---------|-------------|
 | `.solution/project-config.json` missing | Run `@Setup` to bootstrap the project. This creates the config file along with other onboarding docs. |
-| `.github/copilot-instructions.md` missing | This file should exist in the repository. Pull the latest changes (`git pull`) or check if it was accidentally deleted. |
-| Instruction files missing under `.github/instructions/` | Pull the latest changes. These files are part of the base VXA repository. If they are missing after pulling, the repository may need to be re-cloned or the files restored from Git history. |
+| `copilot-instructions.md` missing | This file should exist in the repository. Pull the latest changes (`git pull`) or check if it was accidentally deleted. |
+| Instruction files missing under `instructions/` | Pull the latest changes. These files are part of the base VXA repository. If they are missing after pulling, the repository may need to be re-cloned or the files restored from Git history. |
 
 ### Check 6 — Developer Config failures
 

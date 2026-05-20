@@ -59,7 +59,7 @@ Scan the conversation history and terminal output for:
 
 ### Also scan for: README Gaps
 
-Read `.github/infuse/README.md` and check whether the session surfaced anything that makes it out of date or incomplete:
+Read `README.md` and check whether the session surfaced anything that makes it out of date or incomplete:
 
 | Signal | Examples |
 |--------|----------|
@@ -239,12 +239,12 @@ Skip silently when:
 
 ## Step 5 — Project Sync (if applicable)
 
-If this skill is being run in a solution project that has a copy of this skill
-under `.github/skills/`, and the canonical copy in `skills/` was not modified —
+If this skill is being run in a solution project that has a local copy of this
+skill, and the canonical copy in `skills/` was not modified —
 no sync needed.
 
-If the project's `.github/skills/session-retrospective/SKILL.md` is a copy from
-a prior version, note that a newer version exists in `skills/` and offer to sync.
+If the project's local `session-retrospective` skill is a copy from a prior
+version, note that a newer version exists in `skills/` and offer to sync.
 
 ---
 

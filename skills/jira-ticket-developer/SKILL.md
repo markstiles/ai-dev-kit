@@ -95,7 +95,7 @@ Extract from the ticket:
 | Acceptance Criteria | Accessibility, responsive, and behavior requirements |
 | Mapping links | Related tickets for enumeration values or additional context |
 
-Read `.github/instructions/tools/jira.instructions.md` for the full field type mapping table.
+Read `instructions/tools/jira.instructions.md` for the full field type mapping table.
 
 Follow any mapping links to related tickets to resolve enumeration values or additional context.
 

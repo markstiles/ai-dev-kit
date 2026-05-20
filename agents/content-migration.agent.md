@@ -444,7 +444,7 @@ Migration plan architectures are **decoupled and highly variable**. Different cl
 
 There is no rigid JSON schema enforced by this agent for the plan. Instead:
 
-1. Always adapt to the project's strategy configuration outlined in `.github/instructions/client-specific/` or `.solution/migrations/<site>/` before drafting a Plan.
+1. Always adapt to the project's strategy configuration outlined in `instructions/client-specific/` or `.solution/migrations/<site>/` before drafting a Plan.
 2. Plan outputs might be standard CLI flat JSON lists, OR they might be runbook markdown workflows that direct custom NodeJS ingestion scripts and `#runSubagent` skills.
 
 ## Phase 1 — Export Plan

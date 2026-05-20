@@ -27,13 +27,13 @@ Use this when:
 The script accepts the site folder and locale code, then derives the rest from the migration config:
 
 ```bash
-node .github/skills/kontent-ai-file-to-node-lookup-search/scripts/search.mjs <siteDir> <localeCode> [outputReportPath]
+node "$HOME/.copilot/skills/kontent-ai-file-to-node-lookup-search/scripts/search.mjs" <siteDir> <localeCode> [outputReportPath]
 ```
 
 Example:
 
 ```bash
-node .github/skills/kontent-ai-file-to-node-lookup-search/scripts/search.mjs \
+node "$HOME/.copilot/skills/kontent-ai-file-to-node-lookup-search/scripts/search.mjs" \
   .solution/migrations/forex-com \
   en-us \
   .solution/migrations/forex-com/locales/en-us/page-node-search-report.json

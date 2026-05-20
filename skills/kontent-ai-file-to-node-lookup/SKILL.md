@@ -32,11 +32,11 @@ The output file tells you exactly what is still missing so you can prioritize im
 ## Phase 1 — Run the Lookup Script
 Run the Node.js script to produce the existence-check report:
 ```bash
-node .github/skills/kontent-ai-file-to-node-lookup/scripts/lookup.mjs <pathToHtmlDir> <pageNodesJsonPath> <localLangCode> <cmsLangCode> <outputReportPath> [extensionToStrip] [indexFileName]
+node "$HOME/.copilot/skills/kontent-ai-file-to-node-lookup/scripts/lookup.mjs" <pathToHtmlDir> <pageNodesJsonPath> <localLangCode> <cmsLangCode> <outputReportPath> [extensionToStrip] [indexFileName]
 ```
 *Example:*
 ```bash
-node .github/skills/kontent-ai-file-to-node-lookup/scripts/lookup.mjs \
+node "$HOME/.copilot/skills/kontent-ai-file-to-node-lookup/scripts/lookup.mjs" \
   .solution/migrations/forex-com/locales/en-us/html \
   .solution/migrations/forex-com/kontent-ai-page-nodes.json \
   en-us master \

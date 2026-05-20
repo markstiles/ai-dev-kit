@@ -40,7 +40,7 @@ fast enough to handle hundreds of pages in seconds. For each `.html` file it:
 
 ## Usage
 ```bash
-node .github/skills/kontent-ai-extract-all-html-components/scripts/extract-all-components.mjs \
+node "$HOME/.copilot/skills/kontent-ai-extract-all-html-components/scripts/extract-all-components.mjs" \
   <htmlDir> <analyzerRulesPath> [outputPath]
 ```
 
@@ -52,7 +52,7 @@ node .github/skills/kontent-ai-extract-all-html-components/scripts/extract-all-c
 
 ### Example
 ```bash
-node .github/skills/kontent-ai-extract-all-html-components/scripts/extract-all-components.mjs \
+node "$HOME/.copilot/skills/kontent-ai-extract-all-html-components/scripts/extract-all-components.mjs" \
   .solution/migrations/forex-com/locales/en-us/html \
   .solution/migrations/forex-com/kontent-ai-analyzer-rules.json
 ```

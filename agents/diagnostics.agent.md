@@ -103,7 +103,7 @@ For each writer, list the readers. Flag:
   | `/memories/*` (user memory) | Cross-workspace user preferences only | Project conventions, Sitecore patterns, component specs |
   | `/memories/repo/*` | Minimal local repo facts only: last-known site path, env var name | Anything that belongs in an instruction or skill file |
 
-  **Project/solution knowledge must live on the filesystem** — in `.github/instructions/`, `.github/skills/*/SKILL.md`, or `.solution/docs/`. Memory files are volatile and invisible to other developers; instruction and skill files are version-controlled and always in context.
+  **Project/solution knowledge must live on the filesystem** — in `instructions/`, `skills/*/SKILL.md`, or `.solution/docs/`. Memory files are volatile and invisible to other developers; instruction and skill files are version-controlled and always in context.
 
 ### 4. Cost + Latency Profiling (static)
 
@@ -175,7 +175,7 @@ For each `.instructions.md`, `.prompt.md`, `SKILL.md`:
 
 Enforce the intended organizational boundaries of the repository. The solution has three top-level zones with distinct responsibilities:
 
-#### `.github/` — Git conventions + AI tooling definitions
+#### Workflow definition files — AI tooling definitions
 
 | Subfolder | Purpose | Allowed content |
 |-----------|---------|-----------------|
@@ -192,7 +192,7 @@ Enforce the intended organizational boundaries of the repository. The solution h
 - Documentation files (guides, how-tos, architecture docs) that belong in `.solution/docs/`
 - Agent output artifacts (JSON analysis, planning state, project config) that belong in `.solution/`
 - PowerShell scripts, shell scripts, or standalone tooling that duplicates CLI capability
-- Loose files at `.github/` root that aren't GitHub conventions or `copilot-instructions.md`
+- Loose workflow files outside `agents/`, `skills/`, `instructions/`, or `copilot-instructions.md`
 
 #### `.solution/` — Documentation, agent output, and system knowledge
 
@@ -204,7 +204,7 @@ Enforce the intended organizational boundaries of the repository. The solution h
 | `developer-config.json` | Developer-local config (created by `@Preflight`, gitignored) | single JSON file |
 
 **Violations to flag:**
-- AI tooling definitions (agent/skill/instruction files) that belong in `.github/`
+- AI tooling definitions (agent/skill/instruction files) that belong in `agents/`, `skills/`, or `instructions/`
 - Source code or build artifacts
 - Files that should be in `packages/cli/` (scripts, automation)
 
@@ -214,7 +214,7 @@ The VXA CLI (`packages/cli/`) is the single canonical place for all custom tooli
 
 **Violations to flag:**
 - Standalone PowerShell scripts (`.ps1`), shell scripts, or Node scripts that replicate CLI functionality — these should be CLI commands instead
-- Shell scripts or Node scripts scattered in the repo root, `tools/`, `tmp/`, or `.github/` that perform operations the CLI could handle
+- Shell scripts or Node scripts scattered in the repo root, `tools/`, `tmp/`, or workflow folders that perform operations the CLI could handle
 - Agent/skill bodies that shell out to ad-hoc scripts instead of using `packages/cli` commands
 - Duplicate automation: same operation available via both a script and a CLI command — flag and recommend consolidating into the CLI
 
@@ -222,12 +222,12 @@ The VXA CLI (`packages/cli/`) is the single canonical place for all custom tooli
 1. List all `.ps1`, `.sh`, `.bash`, `.cmd`, `.bat` files in the repo
 2. For each, check if an equivalent CLI command exists (search `packages/cli/src/commands/`)
 3. Search agent/skill bodies for `run_in_terminal` calls that invoke scripts rather than CLI commands
-4. Search for files at `.github/` root that aren't in the allowed set
-5. Search for documentation in `.github/` that should be in `.solution/docs/`
+4. Search for workflow files outside `agents/`, `skills/`, `instructions/`, and `copilot-instructions.md`
+5. Search for documentation in workflow folders that should be in `.solution/docs/`
 
 ### 12. Content Duplication & Contradiction Detection
 
-Critical for multi-developer projects where workflow files may diverge or conflict. For each pair of files in `.github/{agents,skills,instructions}/`:
+Critical for multi-developer projects where workflow files may diverge or conflict. For each pair of files in `agents/`, `skills/`, and `instructions/`:
 
 - **Duplicate content** — same paragraph/rule/code block appears in multiple files verbatim or with minor rewording. Flag if ≥ 3 consecutive sentences match across files. Suggest: consolidate into one canonical file, reference from others.
 
@@ -275,9 +275,9 @@ CONTRADICTION: {File A}:L{N} vs {File B}:L{M}
 1. **Confirm scope.** Restate what the user asked for — a single file, a single symptom, or a full audit. If ambiguous, list the dimensions and ask which subset to run. Default to the user's "push hardest" six if they say "full audit": Solution Structure Compliance, Content Duplication & Contradiction Detection, Data Lineage, Cost/Latency, Contract Validation, Parallelization.
 
 2. **Inventory.** Use `Explore` subagent to get a single canonical list of:
-   - All `.agent.md` files in `.github/agents/`
-   - All `SKILL.md` files in `.github/skills/`
-   - All `*.instructions.md` files in `.github/instructions/`
+  - All `.agent.md` files in `agents/`
+  - All `SKILL.md` files in `skills/`
+  - All `*.instructions.md` files in `instructions/`
    - All references between them (greppable: filenames, agent names, skill names, `@AgentName`, paths)
 
 3. **Run the requested dimensions.** Use parallel `grep_search` and `read_file` calls. Delegate broad codebase sweeps to `Explore` so they don't pollute your context.
@@ -353,8 +353,8 @@ For each Critical / High finding, a unified diff or copy-pasteable replacement b
 The user applies these — you do not.
 
 ```diff
---- a/.github/agents/preflight.agent.md
-+++ b/.github/agents/preflight.agent.md
+--- a/agents/preflight.agent.md
++++ b/agents/preflight.agent.md
 @@ -52,1 +52,1 @@
 - old line
 + new line

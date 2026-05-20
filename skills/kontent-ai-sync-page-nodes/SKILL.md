@@ -17,7 +17,7 @@ Because of the volume of items, passing hundreds of node variants through the in
 
 Run the underlying Javascript file via the `run_in_terminal` tool:
 ```bash
-node .github/skills/kontent-ai-sync-page-nodes/scripts/sync.mjs .solution/migrations/forex-com/kontent-ai-page-nodes.json
+node "$HOME/.copilot/skills/kontent-ai-sync-page-nodes/scripts/sync.mjs" .solution/migrations/forex-com/kontent-ai-page-nodes.json
 ```
 
 The script will automatically detect `KONTENT_ENVIRONMENT_ID` and `KONTENT_API_KEY` from the terminal environment, process the recursive fetch, and write the contents natively to the target dict file.

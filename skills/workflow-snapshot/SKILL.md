@@ -20,7 +20,7 @@ This skill does **not** profile runtime — it operates purely on what `@Diagnos
 
 ## When to Use
 
-- After every meaningful change to `.github/agents/`, `.github/skills/`, or `.github/instructions/`
+- After every meaningful change to `agents/`, `skills/`, or `instructions/`
 - Before merging a PR that touches workflow files
 - When investigating a regression (e.g. "this used to work" — diff against the snapshot from when it did)
 - As a scheduled check (the user can wire it into a CI job using the `capture` subcommand)
@@ -72,7 +72,7 @@ Add `.workflow-snapshots/` to `.gitignore` — these are local only. The skill w
        "drift": 1, "security": 1
      },
      "topIssues": [
-       { "severity": "high", "dimension": "cost", "summary": "redundant Atlassian probe in @Setup and @Preflight", "file": ".github/agents/setup.agent.md:602" }
+      { "severity": "high", "dimension": "cost", "summary": "redundant Atlassian probe in @Setup and @Preflight", "file": "agents/setup.agent.md:602" }
      ]
    }
    ```
@@ -103,7 +103,7 @@ For each axis, produce a delta:
 ## New issues (regressions)
 | Severity | Dimension | Finding | File |
 |---|---|---|---|
-| Critical | Reachability | @Workflow Fix orphaned — no agent invokes it | .github/skills/workflow-fix/SKILL.md |
+| Critical | Reachability | @Workflow Fix orphaned — no agent invokes it | skills/workflow-fix/SKILL.md |
 
 ## Resolved issues
 | Severity | Dimension | Finding |
@@ -113,8 +113,8 @@ For each axis, produce a delta:
 ## File-level changes
 | File | Lines Δ | SHA Δ |
 |---|---|---|
-| .github/agents/preflight.agent.md | +84 | abc → 9f1 |
-| .github/skills/figma-extract-tokens/SKILL.md | +3 | def → 712 |
+| agents/preflight.agent.md | +84 | abc → 9f1 |
+| skills/figma-extract-tokens/SKILL.md | +3 | def → 712 |
 ```
 
 If a regression of severity Critical appears, end with:
@@ -135,7 +135,7 @@ Workflow Health — captured 2026-05-01 09:00:00Z (def5678)
 Findings:        1 critical · 1 high · 6 medium · 8 low
 Top dimension:   cost (4)
 Files tracked:   7 agents · 14 skills · 30 instructions
-Largest agent:   .github/agents/development.agent.md (412 lines)
+Largest agent:   agents/development.agent.md (412 lines)
 Most-referenced skill: jira-ticket-developer (8 callers)
 ```
 
@@ -161,7 +161,7 @@ Most-referenced skill: jira-ticket-developer (8 callers)
 - **No silent invocation of fixes.** The skill reports regressions; applying patches goes through `/workflow-fix` after explicit user direction.
 - **Deterministic naming.** ISO-8601 timestamps with colons replaced by hyphens (filesystem safe). Always UTC.
 - **No git commits.** The skill never runs `git add` / `git commit`. Surface the suggested commit command in the output instead.
-- **Small inventory.** Track only files inside `.github/agents/`, `.github/skills/`, `.github/instructions/`, plus `copilot-instructions.md` and `AGENTS.md` if present. Don't snapshot the whole repo.
+- **Small inventory.** Track only files inside `agents/`, `skills/`, `instructions/`, plus `copilot-instructions.md` and `AGENTS.md` if present. Don't snapshot the whole repo.
 
 ---
 

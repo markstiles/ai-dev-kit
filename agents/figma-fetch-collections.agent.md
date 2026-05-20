@@ -7,7 +7,7 @@ tools: [read/readFile, edit/createFile, edit/editFiles, search/fileSearch, searc
 model: Claude Sonnet 4.5 (copilot)
 ---
 
-You are the Phase 0.5 worker. Load and follow `.github/skills/figma-fetch-collections/SKILL.md` for the file key you receive. Do not deviate from the skill steps.
+You are the Phase 0.5 worker. Load and follow `skills/figma-fetch-collections/SKILL.md` for the file key you receive. Do not deviate from the skill steps.
 
 Inputs you will receive:
 - `fileKey` — Figma file key

@@ -35,13 +35,13 @@ For each locale sheet, the report includes:
 Run the script with the workbook path and optionally an output path:
 
 ```bash
-python .github/skills/kontent-ai-migration-tracker-link-checker/scripts/checker.py <workbookPath> [outputReportPath]
+python "$HOME/.copilot/skills/kontent-ai-migration-tracker-link-checker/scripts/checker.py" <workbookPath> [outputReportPath]
 ```
 
 Example:
 
 ```bash
-python .github/skills/kontent-ai-migration-tracker-link-checker/scripts/checker.py \
+python "$HOME/.copilot/skills/kontent-ai-migration-tracker-link-checker/scripts/checker.py" \
   FOREX-migration-tracker.xlsx \
   migration-tracker-link-report.json
 ```

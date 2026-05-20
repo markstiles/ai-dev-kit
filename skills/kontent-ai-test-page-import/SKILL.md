@@ -34,7 +34,7 @@ Validates the accuracy of `kontent-ai-analyzer-rules.json` selectors against rea
 
 ### Single page (with live CMS comparison)
 ```bash
-node .github/skills/kontent-ai-test-page-import/scripts/test-page-import.mjs `
+node "$HOME/.copilot/skills/kontent-ai-test-page-import/scripts/test-page-import.mjs" `
   .solution/migrations/forex-com/locales/en-us/html/about-us.html `
   .solution/migrations/forex-com/locales/en-us/html `
   .solution/migrations/forex-com/kontent-ai-analyzer-rules.json `
@@ -52,7 +52,7 @@ Omit or empty `.env`. The report shows `extractable / no-html` per field without
 ### Batch (all pages in a locale)
 ```powershell
 Get-ChildItem .solution/migrations/forex-com/locales/en-us/html -Recurse -Filter *.html | ForEach-Object {
-  node .github/skills/kontent-ai-test-page-import/scripts/test-page-import.mjs `
+  node "$HOME/.copilot/skills/kontent-ai-test-page-import/scripts/test-page-import.mjs" `
     $_.FullName `
     .solution/migrations/forex-com/locales/en-us/html `
     .solution/migrations/forex-com/kontent-ai-analyzer-rules.json `
