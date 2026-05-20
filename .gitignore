@@ -38,3 +38,8 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.temp
+session-state/
+mcp-oauth-config/
+ide/
+command-history-state.json
+config.json
