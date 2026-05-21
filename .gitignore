@@ -2,6 +2,11 @@ cli/src/__mocks__/
 cli/src/__tests__/
 evaluations/.env/
 
+# MLflow runtime data (local only — not portable across machines)
+mlruns/
+evaluations/mlflow.db
+evaluations/mlruns/
+
 # Per-session MLflow state files (cross-process trace context)
 .mlflow_state_*.json
 .mlflow_session_state.json

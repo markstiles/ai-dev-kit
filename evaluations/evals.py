@@ -10,12 +10,13 @@ Run:
   python evaluations/evals.py
   python evaluations/evals.py --agent CodeReviewerAgent
   python evaluations/evals.py --scorer safety relevance
-  python evaluations/evals.py --judge anthropic:/claude-opus-4-5
+  python evaluations/evals.py --judge anthropic:/claude-haiku-4-5
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import sys
 
@@ -32,7 +33,7 @@ from tracing_app.config.mlflow_config import DEFAULT_TRACKING_URI, build_experim
 
 # ── judge model ───────────────────────────────────────────────────────────────
 # Default to Claude. Override with --judge flag or MLFLOW_GENAI_JUDGE_MODEL env var.
-DEFAULT_JUDGE_MODEL = os.environ.get("MLFLOW_GENAI_JUDGE_MODEL", "anthropic:/claude-opus-4-5")
+DEFAULT_JUDGE_MODEL = os.environ.get("MLFLOW_GENAI_JUDGE_MODEL", "anthropic:/claude-haiku-4-5")
 
 # ── dataset ───────────────────────────────────────────────────────────────────
 # Add / remove rows to expand coverage. Each row's `inputs` keys become the
@@ -191,7 +192,8 @@ def build_scorers(names: list[str], judge_model: str, extra_guidelines: list[tup
 
 
 # ── main ──────────────────────────────────────────────────────────────────────
-def main(agent_name: str, scorer_names: list[str], judge_model: str, session_id: str | None, extra_guidelines: list[tuple[str, str]] | None = None) -> None:
+def main(agent_name: str, scorer_names: list[str], judge_model: str, session_id: str | None, extra_guidelines: list[tuple[str, str]] | None = None, active_dataset: list[dict] | None = None) -> None:
+    active_dataset = active_dataset or EVAL_DATASET
     if not os.environ.get("ANTHROPIC_API_KEY") and judge_model.startswith("anthropic:/"):
         print("[evals] ERROR: ANTHROPIC_API_KEY is not set.")
         print("  export ANTHROPIC_API_KEY=sk-ant-...")
@@ -215,15 +217,28 @@ def main(agent_name: str, scorer_names: list[str], judge_model: str, session_id:
         data = build_dataset_from_session(session_id)
         results = mlflow.genai.evaluate(data=data, scorers=scorers)  # type: ignore[attr-defined]
     else:
-        # Run synthetic dataset through predict_fn
-        results = mlflow.genai.evaluate(  # type: ignore[attr-defined]
-            data=EVAL_DATASET,
-            predict_fn=predict,
-            scorers=scorers,
-        )
+        # If the dataset rows already have 'outputs', score them directly (golden-dataset mode).
+        # If they only have 'inputs', call predict_fn to generate outputs first.
+        has_outputs = all("outputs" in row for row in active_dataset)
+        if has_outputs:
+            print("[evals] Mode: golden-dataset (scoring pre-populated outputs)")
+            results = mlflow.genai.evaluate(  # type: ignore[attr-defined]
+                data=active_dataset,
+                scorers=scorers,
+            )
+        else:
+            print("[evals] Mode: synthetic (calling predict_fn)")
+            results = mlflow.genai.evaluate(  # type: ignore[attr-defined]
+                data=active_dataset,
+                predict_fn=predict,
+                scorers=scorers,
+            )
 
     print("\n[evals] Results summary:")
-    print(results.metrics_by_question)  # type: ignore[attr-defined]
+    for attr in ("metrics", "tables", "artifacts"):
+        val = getattr(results, attr, None)
+        if val is not None:
+            print(f"  {attr}: {val}")
     print(f"\n[evals] Open the MLflow UI: {DEFAULT_TRACKING_URI}")
 
 
@@ -241,7 +256,7 @@ if __name__ == "__main__":
         "--judge",
         default=DEFAULT_JUDGE_MODEL,
         metavar="MODEL",
-        help="Judge model URI (default: anthropic:/claude-opus-4-5). Examples: anthropic:/claude-3-5-sonnet-20241022  openai:/gpt-4o",
+        help="Judge model URI (default: anthropic:/claude-haiku-4-5). Examples: anthropic:/claude-3-5-sonnet-20241022  openai:/gpt-4o",
     )
     parser.add_argument(
         "--session",
@@ -258,6 +273,14 @@ if __name__ == "__main__":
         help="Add an ad-hoc Guidelines scorer. Format: 'name:guideline text'. "
              "Example: --guideline 'empathy:Responses must acknowledge the user\\'s frustration before offering a solution.'",
     )
+    parser.add_argument(
+        "--task",
+        default=None,
+        metavar="TASK",
+        help="Load dataset, scorers, and guidelines from tasks/<name>.py. "
+             "Choices: build_component  figma_implement  setup_project  run_onboarding  "
+             "content_migration  diagnostics  project_management  design_system_sync",
+    )
     args = parser.parse_args()
 
     AGENT_NAME = args.agent
@@ -271,4 +294,36 @@ if __name__ == "__main__":
         else:
             print(f"[evals] Skipping --guideline '{g}' — expected format: 'name:guideline text'")
 
-    main(agent_name=args.agent, scorer_names=args.scorer, judge_model=args.judge, session_id=args.session, extra_guidelines=extra_guidelines)
+    # Load task module if --task provided
+    active_dataset = None
+    if args.task:
+        try:
+            mod = importlib.import_module(f"tasks.{args.task}")
+        except ModuleNotFoundError:
+            print(f"[evals] ERROR: No task file found at tasks/{args.task}.py")
+            print("  Available tasks: build_component  figma_implement  setup_project  "
+                  "run_onboarding  content_migration  diagnostics  project_management  design_system_sync")
+            sys.exit(1)
+
+        active_dataset = getattr(mod, "DATASET", None)
+        task_scorers = getattr(mod, "SCORERS", [])
+        task_guidelines = getattr(mod, "GUIDELINES", [])
+        task_agent = getattr(mod, "AGENT", None)
+
+        # Task values are defaults — CLI flags still override
+        if task_scorers and args.scorer == ["safety", "relevance", "actionable"]:
+            args.scorer = task_scorers
+        extra_guidelines = task_guidelines + extra_guidelines
+        if task_agent and args.agent == "CodeReviewerAgent":
+            args.agent = task_agent
+
+        print(f"[evals] Task:    {args.task}")
+
+    main(
+        agent_name=args.agent,
+        scorer_names=args.scorer,
+        judge_model=args.judge,
+        session_id=args.session,
+        extra_guidelines=extra_guidelines,
+        active_dataset=active_dataset,
+    )

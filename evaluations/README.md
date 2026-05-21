@@ -58,7 +58,44 @@ echo 'export ANTHROPIC_API_KEY=sk-ant-...' >> ~/.zshrc
 
 ---
 
-## Running Evaluations
+## Task-Based Evaluations
+
+Each task in `evaluations/tasks/` bundles the right dataset, scorers, and guidelines for a specific workflow. Use `--task` to load it automatically — no need to specify `--scorer` or `--guideline` manually.
+
+| Task name | Agent | What it evaluates |
+|---|---|---|
+| `build_component` | Development | VXA component generation from Jira ticket — all 4 files + Sitecore items |
+| `figma_implement` | Development | Figma → TSX implementation using design tokens |
+| `setup_project` | Setup | Bootstrap/onboarding mode detection, config file creation |
+| `run_onboarding` | Onboarding | Golden path demo using VSCPD-554 + Figma node 16330:12811 |
+| `content_migration` | Content Migration | Kontent.ai migration, bottom-up item creation, 103 error handling |
+| `diagnostics` | Diagnostics | Read-only audit, named findings, severity levels, structured report |
+| `project_management` | Project Management | Ticket classification, dependency ordering, analysis file output |
+| `design_system_sync` | Design System | Full Figma → CSS token pipeline, all phases, state file updates |
+
+### Run a task (Mode 2 — synthetic)
+
+```bash
+# Run built-in dataset + scorers for a specific task
+~/.copilot/evaluations/.env/bin/python evaluations/evals.py --task build_component
+~/.copilot/evaluations/.env/bin/python evaluations/evals.py --task design_system_sync
+~/.copilot/evaluations/.env/bin/python evaluations/evals.py --task run_onboarding
+```
+
+### Combine task with a recorded session (Mode 1 — real data)
+
+```bash
+# Use the task's scorers + guidelines against real session responses
+~/.copilot/evaluations/.env/bin/python evaluations/evals.py \
+  --task build_component \
+  --session a1909a76-0606-4a1b-9073-d09c0b9709d8
+```
+
+This is the most useful combination: task-specific scoring criteria applied to what the agent actually did.
+
+---
+
+
 
 ### Evaluate a recorded session (most common)
 
@@ -152,7 +189,7 @@ Then use it with `--scorer my_custom_rule`.
 
 ## Changing the Judge Model
 
-The default judge is `anthropic:/claude-opus-4-5`. Override with `--judge` or an environment variable:
+The default judge is `anthropic:/claude-haiku-4-5`. Override with `--judge` or an environment variable:
 
 ```bash
 # Faster and cheaper for rapid iteration
@@ -210,7 +247,7 @@ usage: evals.py [-h] [--agent AGENT] [--scorer SCORER [SCORER ...]]
 options:
   --agent     Agent name — maps to MLflow experiment (default: CodeReviewerAgent)
   --scorer    One or more scorer names (default: safety relevance actionable)
-  --judge     LLM judge model URI (default: anthropic:/claude-opus-4-5)
+  --judge     LLM judge model URI (default: anthropic:/claude-haiku-4-5)
   --session   VS Code session UUID to evaluate (omit to use synthetic dataset)
   --guideline Ad-hoc Guidelines scorer(s) in "name:rule" format
 ```
