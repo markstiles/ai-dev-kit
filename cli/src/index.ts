@@ -2,9 +2,23 @@
 
 import dotenv from 'dotenv';
 import path from 'path';
+import { existsSync } from 'fs';
 
-// Load .env from the packages/cli root for Sitecore authoring credentials
-dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
+// Load credentials from .vscode/.env in the workspace root.
+// This is the single discoverable location for all tool credentials.
+// See .vscode/.env.example for the full list of required variables.
+const _envFile = path.resolve(process.cwd(), '.vscode', '.env');
+if (!existsSync(_envFile)) {
+  console.error(
+    `\nERROR: .vscode/.env not found.\n` +
+    `Expected: ${_envFile}\n\n` +
+    `To fix:\n` +
+    `  1. Copy .vscode/.env.example to .vscode/.env\n` +
+    `  2. Fill in the required values\n`
+  );
+  process.exit(1);
+}
+dotenv.config({ path: _envFile });
 
 import { extractTranslationKeys } from './utils/exportDictionary';
 import { hexToOklch, batchHexToOklch } from './utils/colorConvert';

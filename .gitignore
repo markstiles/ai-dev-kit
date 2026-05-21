@@ -1,5 +1,6 @@
 cli/src/__mocks__/
 cli/src/__tests__/
+cli/.env
 evaluations/.env/
 
 # MLflow runtime data (local only — not portable across machines)
