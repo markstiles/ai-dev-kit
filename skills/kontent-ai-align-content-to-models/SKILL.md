@@ -88,3 +88,28 @@ When a component in Section 3 is resolved, update its entry to ✅ and add the m
 ## Ingestion Order Rule
 
 Always list child items before their parents in Section 6. The import engine processes items in the order they appear — a parent referencing a not-yet-created child will fail. For example: `Card` items → parent `All purpose`; `FAQ` items → parent `FAQ Group`.
+
+## Scripts
+
+Scripts live in `scripts/` inside this skill folder. Run them from the **workspace root** so `.vscode/.env` is found automatically.
+
+### `scripts/load-env.mjs`
+Utility — imported by entry-point scripts. Loads `.vscode/.env` into `process.env`. Checks `process.cwd()/.vscode/.env` first (workspace root invocation), then walks up `__dirname`. Exits with a clear error if the file is not found.
+
+### `scripts/run-page-alignment.mjs`
+Runs deep page alignment for a list of Kontent.ai page node IDs against their HTML counterparts. For each page, fetches the current Kontent variant, parses the local HTML, and writes a markdown alignment report to `locales/<locale>/page-alignments/`.
+
+Requires a `page-alignment-list.json` file with the page node IDs and relative HTML file paths.
+
+```bash
+# Create page-alignment-list.json in the site root:
+# [{ "nodeId": "<uuid>", "htmlFile": "relative/path.html" }, ...]
+
+node "C:\Users\mark.stiles\.copilot\skills\kontent-ai-align-content-to-models\scripts\run-page-alignment.mjs" \
+  --site-root .solution/migrations/forex-com \
+  --locale ie \
+  --locale-id <kontent-language-uuid> \
+  --pages-file .solution/migrations/forex-com/page-alignment-list.json
+```
+
+Dependencies (`@kontent-ai/management-sdk`, `cheerio`) are loaded from the **site root's** `node_modules` via `createRequire`.

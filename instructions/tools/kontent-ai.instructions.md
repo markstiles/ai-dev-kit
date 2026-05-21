@@ -9,8 +9,19 @@ This document captures essential knowledge for querying and managing content int
 
 ## 1. MCP Server Usage (`kontent-ai-stdio`)
 - The MCP server is configured in `.vscode/mcp.json`.
-- It executes via local npx (`@kontent-ai/mcp-server`) and relies on two prompts/inputs: `KONTENT_ENVIRONMENT_ID` and `KONTENT_API_KEY`.
-- **Troubleshooting**: If the MCP server returns an error stating "not a valid GUID", the environment ID prompt was likely filled with a human-readable name instead of the actual Project GUID UUID. Note that VS Code caches these inputs, so a window reload is often required to trigger the prompt again if a bad value is cached.
+- It executes via local npx (`@kontent-ai/mcp-server`) and relies on two VS Code `${input:...}` prompts: `KONTENT_ENVIRONMENT_ID` and `KONTENT_API_KEY`. These are entered once when the server starts and cached by VS Code for the session.
+- **Troubleshooting**: If the MCP server returns "not a valid GUID", the cached environment ID was likely a human-readable name instead of the raw UUID. Clear the cached value by opening the Command Palette → **MCP: Reset Cached Input** (or reload the VS Code window to re-trigger the prompt).
+
+## 2. Credential Storage for Skill Scripts
+- Migration scripts (Node.js) load credentials from **`.vscode/.env`** — a git-ignored file stored alongside the MCP config.
+- **One-time setup:** Copy `.vscode/.env.example` to `.vscode/.env` and fill in the two values:
+  ```
+  KONTENT_ENVIRONMENT_ID=<your-project-guid>
+  KONTENT_API_KEY=<your-management-api-key>
+  ```
+- **Why `.vscode/.env`?** It lives next to `mcp.json` (easy to find when debugging), is covered by `.gitignore`, and the `.env.example` template committed alongside it documents exactly what's needed.
+- Scripts use `scripts/load-env.mjs` to auto-discover this file by walking up the directory tree. If `.vscode/.env` is missing, the script exits immediately with a clear message pointing to `.env.example`.
+- Shell environment variables override `.vscode/.env` values (the loader does not clobber existing `process.env` entries).
 
 ## 2. Localization & Languages
 - **Default Language**: `en` (Codename: `en`, ID: `00000000-0000-0000-0000-000000000000`)
