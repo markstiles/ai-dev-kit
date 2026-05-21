@@ -64,15 +64,20 @@ export interface CrawlProgress {
 export interface CrawlResult {
   summary: ExportLocaleSummary;
   links: Map<string, LinkStatus>;
+  /** Map of urlPath → redirect target URL (relative or absolute) */
+  redirects: Map<string, string>;
 }
 
-type LinkStatus = 'pending' | 'downloaded' | 'cached' | 'failed';
+type LinkStatus = 'pending' | 'downloaded' | 'cached' | 'failed' | 'redirected';
 
 const SKIP_EXTENSIONS = new Set([
   '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
   '.zip', '.rar', '.jpg', '.jpeg', '.png', '.gif', '.svg',
   '.mp4', '.mp3', '.wav', '.avi', '.mov',
 ]);
+
+/** URL path prefixes that should never be crawled as pages (e.g. Sitecore media library) */
+const SKIP_PATH_PREFIXES = ['/-/media/', '/-/jssmedia/', '/sitecore/'];
 
 const MEDIA_EXTENSIONS = new Set([
   '.jpg', '.jpeg', '.png', '.gif', '.svg', '.webp', '.avif',
@@ -182,11 +187,18 @@ function normalizeUrlToPath(url: string, domain: string): string | null {
   }
 
   if (!href.startsWith('/')) href = `/${href}`;
+
+  // Reject malformed local paths that create broken crawl targets or invalid filenames.
+  if (href.includes('\\') || href.includes('..') || href.slice(1).includes('//') || /[\x00-\x1F\s]/.test(href)) {
+    return null;
+  }
+
   return href;
 }
 
 /** Check if a path should be included based on the path prefix filter */
 function shouldIncludePath(href: string, pathPrefix: string): boolean {
+  if (SKIP_PATH_PREFIXES.some(prefix => href.startsWith(prefix))) return false;
   if (!pathPrefix) return true;
   return href.startsWith(pathPrefix);
 }
@@ -221,9 +233,10 @@ export function extractPageLinks(html: string, domain: string): string[] {
     href = href.split('#')[0];
     if (!href) return;
 
-    // Skip file downloads
+    // Skip file downloads and Sitecore media/system paths
     const ext = path.extname(href).toLowerCase();
     if (SKIP_EXTENSIONS.has(ext)) return;
+    if (SKIP_PATH_PREFIXES.some(prefix => href.startsWith(prefix))) return;
 
     // Normalize
     const normalized = normalizeUrlToPath(href, domain);
@@ -271,15 +284,29 @@ export function extractMediaUrls(html: string, domain: string): string[] {
 
 // ─── Page Fetching ───────────────────────────────────────────────────────────
 
-/** Fetch a page statically via HTTP */
-async function fetchStatic(url: string, timeout: number): Promise<string | null> {
+interface FetchResult {
+  html: string;
+  redirectedTo?: string;
+}
+
+/** Fetch a page statically via HTTP. Detects and records 3xx redirects. */
+async function fetchStatic(url: string, timeout: number): Promise<FetchResult | null> {
   try {
-    const response = await axios.get(url, {
+    // First request: don't follow redirects so we can detect them
+    const probe = await axios.get(url, {
       timeout,
-      responseType: 'text',
+      maxRedirects: 0,
+      validateStatus: (s) => s < 400 || (s >= 300 && s < 400),
       headers: { 'User-Agent': 'VXA-Migration-Bot/1.0' },
     });
-    return response.data;
+
+    if (probe.status >= 300 && probe.status < 400) {
+      // It's a redirect — record the Location header but don't save HTML
+      const location = probe.headers['location'] as string | undefined;
+      return { html: '', redirectedTo: location ?? '' };
+    }
+
+    return { html: probe.data as string };
   } catch {
     return null;
   }
@@ -358,6 +385,7 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
     pathPrefix,
     outputDir,
     downloadMedia,
+    concurrency,
     timeout,
     force,
     onProgress,
@@ -375,8 +403,12 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
     pageCount: 0,
     mediaCount: 0,
     screenshotCount: 0,
+    redirectCount: 0,
     errors: [],
   };
+
+  /** Tracks urlPath → redirect target */
+  const redirectMap = new Map<string, string>();
 
   // Phase 1: Discover links from sitemap (or seed with homepage)
   onProgress?.({ totalLinks: 0, processedLinks: 0, currentUrl: 'sitemap.xml', phase: 'sitemap' });
@@ -392,60 +424,86 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
   const allMediaUrls = new Set<string>();
   let processedCount = 0;
 
-  const processBatch = async (batch: string[]): Promise<void> => {
-    for (const urlPath of batch) {
-      if (links.get(urlPath) !== 'pending') continue;
+  const processUrl = async (urlPath: string): Promise<void> => {
+    if (links.get(urlPath) !== 'pending') return;
 
-      const fullUrl = `${domain}${urlPath}`;
-      const htmlPath = urlToHtmlPath(outputDir, urlPath, pathPrefix);
+    const fullUrl = `${domain}${urlPath}`;
+    const htmlPath = urlToHtmlPath(outputDir, urlPath, pathPrefix);
 
-      onProgress?.({
-        totalLinks: links.size,
-        processedLinks: processedCount,
-        currentUrl: fullUrl,
-        phase: 'crawling',
-      });
+    onProgress?.({
+      totalLinks: links.size,
+      processedLinks: processedCount,
+      currentUrl: fullUrl,
+      phase: 'crawling',
+    });
 
-      let html: string | null = null;
+    let html: string | null = null;
 
-      // Check if file already exists on disk — skip download, still extract links
-      if (fileExists(htmlPath)) {
-        html = fs.readFileSync(htmlPath, 'utf-8');
-        links.set(urlPath, 'cached');
-      } else {
-        const _fetch = config.fetchFn ?? fetchStatic;
-        html = await _fetch(fullUrl, timeout);
+    // Check if file already exists on disk — skip download, still extract links
+    if (fileExists(htmlPath)) {
+      html = fs.readFileSync(htmlPath, 'utf-8');
+      links.set(urlPath, 'cached');
+    } else if (config.fetchFn) {
+      // Custom fetch path (e.g. Playwright) — no redirect detection
+      html = await config.fetchFn(fullUrl, timeout);
 
-        // Apply a random throttle (1 to 3 seconds) to avoid WAF rate-limiting
-        const jitter = Math.floor(Math.random() * 2000) + 1000;
-        await new Promise((resolve) => setTimeout(resolve, jitter));
+      const jitter = Math.floor(Math.random() * 2000) + 1000;
+      await new Promise((resolve) => setTimeout(resolve, jitter));
 
-        if (html) {
-          saveFile(htmlPath, html);
-          links.set(urlPath, 'downloaded');
-          summary.pageCount++;
-        } else {
-          links.set(urlPath, 'failed');
-          summary.errors.push(`Failed to fetch: ${fullUrl}`);
-        }
-      }
-
-      // Discover new links from page content (whether cached or fresh)
       if (html) {
-        const newLinks = extractPageLinks(html, domain);
-        for (const link of newLinks) {
-          if (!links.has(link) && shouldIncludePath(link, pathPrefix)) {
-            links.set(link, 'pending');
-          }
-        }
+        saveFile(htmlPath, html);
+        links.set(urlPath, 'downloaded');
+        summary.pageCount++;
+      } else {
+        links.set(urlPath, 'failed');
+        summary.errors.push(`Failed to fetch: ${fullUrl}`);
+      }
+    } else {
+      // Default static fetch — detects redirects
+      const result = await fetchStatic(fullUrl, timeout);
 
-        if (downloadMedia) {
-          const media = extractMediaUrls(html, domain);
-          media.forEach((url) => allMediaUrls.add(url));
+      const jitter = Math.floor(Math.random() * 2000) + 1000;
+      await new Promise((resolve) => setTimeout(resolve, jitter));
+
+      if (result?.redirectedTo !== undefined) {
+        // It's a redirect — record it, don't save an HTML file
+        redirectMap.set(urlPath, result.redirectedTo);
+        links.set(urlPath, 'redirected');
+        summary.redirectCount++;
+      } else if (result?.html) {
+        html = result.html;
+        saveFile(htmlPath, html);
+        links.set(urlPath, 'downloaded');
+        summary.pageCount++;
+      } else {
+        links.set(urlPath, 'failed');
+        summary.errors.push(`Failed to fetch: ${fullUrl}`);
+      }
+    }
+
+    // Discover new links from page content (whether cached or fresh)
+    if (html) {
+      const newLinks = extractPageLinks(html, domain);
+      for (const link of newLinks) {
+        if (!links.has(link) && shouldIncludePath(link, pathPrefix)) {
+          links.set(link, 'pending');
         }
       }
 
-      processedCount++;
+      if (downloadMedia) {
+        const media = extractMediaUrls(html, domain);
+        media.forEach((url) => allMediaUrls.add(url));
+      }
+    }
+
+    processedCount++;
+  };
+
+  const processBatch = async (batch: string[]): Promise<void> => {
+    const batchConcurrency = Math.max(1, concurrency || 1);
+    for (let index = 0; index < batch.length; index += batchConcurrency) {
+      const chunk = batch.slice(index, index + batchConcurrency);
+      await Promise.all(chunk.map((urlPath) => processUrl(urlPath)));
     }
   };
 
@@ -474,6 +532,15 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
     }
   }
 
+  // Write redirects.json if any redirects were found
+  if (redirectMap.size > 0) {
+    const redirectsPath = path.join(outputDir, 'redirects.json');
+    const redirectsObj = Object.fromEntries(
+      [...redirectMap.entries()].sort(([a], [b]) => a.localeCompare(b))
+    );
+    fs.writeFileSync(redirectsPath, JSON.stringify(redirectsObj, null, 2), 'utf-8');
+  }
+
   onProgress?.({
     totalLinks: links.size,
     processedLinks: processedCount,
@@ -481,7 +548,7 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
     phase: 'done',
   });
 
-  return { summary, links };
+  return { summary, links, redirects: redirectMap };
 }
 
 function getPendingLinks(links: Map<string, LinkStatus>): string[] {

@@ -129,6 +129,7 @@ export interface ExportLocaleSummary {
   pageCount: number;
   mediaCount: number;
   screenshotCount: number;
+  redirectCount: number;
   errors: string[];
 }
 

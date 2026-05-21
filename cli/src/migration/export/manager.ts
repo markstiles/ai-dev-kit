@@ -181,7 +181,7 @@ export async function runExport(def: ExportDefinition, defPath: string, manifest
           const result = await crawlSite(crawlConfig);
           def.localeStatus[localeCode].summary = result.summary;
           console.log(''); // Newline after progress
-          console.log(chalk.green(`  Pages: ${result.summary.pageCount}, Media: ${result.summary.mediaCount}`));
+          console.log(chalk.green(`  Pages: ${result.summary.pageCount}, Media: ${result.summary.mediaCount}, Redirects: ${result.summary.redirectCount}`));
           if (result.summary.errors.length) {
             console.log(chalk.yellow(`  Errors: ${result.summary.errors.length}`));
           }
@@ -194,6 +194,7 @@ export async function runExport(def: ExportDefinition, defPath: string, manifest
           pageCount: 0,
           mediaCount: 0,
           screenshotCount: 0,
+          redirectCount: 0,
           errors: [(error as Error).message],
         };
       }
