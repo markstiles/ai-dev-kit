@@ -1,0 +1,186 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#4A90D9', 'secondaryColor': '#50C878', 'tertiaryColor': '#F5A623', 'lineColor': '#666'}}}%%
+flowchart TD
+    subgraph Pipeline ["3-Phase Agent Pipeline"]
+        direction LR
+        PA["🔍 Project Management<br/><i>Phase 1</i>"]
+        PD["🔨 Development<br/><i>Phase 2 — unified</i>"]
+        CM["📥 Content Migration<br/><i>Phase 3 (scaffold)</i>"]
+        PA -->|"analysis JSON"| PD
+        PA -->|"analysis JSON"| CM
+    end
+
+    subgraph WorkScopes ["Development — Work Scopes"]
+        S1["Single Ticket"]
+        S2["Multiple Tickets"]
+        S3["Project Management"]
+    end
+
+    subgraph OnDemand ["On-Demand Capabilities"]
+        OD_TG["Theme Generation"]
+        OD_A11Y["Accessibility Audit"]
+    end
+
+    PD --- S1
+    PD --- S2
+    PD --- S3
+    PD -.-|"on-demand"| OD_TG
+    PD -.-|"on-demand"| OD_A11Y
+
+    subgraph SkillRouter ["Ticket Coordination"]
+        JTD_S["🗂️ jira-ticket-developer<br/><i>Skill — coordinator</i>"]
+    end
+
+    subgraph FigmaRouter ["Figma Coordination"]
+        FD_S["🎨 figma-developer<br/><i>Skill — Figma</i>"]
+    end
+
+    subgraph SitecoreSkills ["Sitecore Generation Skills"]
+        XC["⚙️ xmc-component"]
+        XP["📄 xmc-page"]
+        XE["📋 xmc-enumeration"]
+    end
+
+    subgraph FigmaSkills ["Figma & Design System Skills"]
+        FTR["🔑 figma-token-reference"]
+        FDT["🎨 figma-design-tokens"]
+        FST["🔄 figma-sync-theme"]
+        FID["🖼️ figma-implement-design"]
+        IPS["🏗️ init-project-styles"]
+    end
+
+    subgraph ExtractionSkills ["Content Extraction Skills"]
+        EPC["🔎 extract-page-components<br/><i>outputs JSON synopsis</i>"]
+    end
+
+    subgraph UtilitySkills ["Utility Skills"]
+        SR["📝 session-retrospective"]
+    end
+
+    %% Scope → jira-ticket-developer routing
+    S1 -->|"dispatches to"| JTD_S
+    S2 -->|"dispatches to"| JTD_S
+    S3 -->|"dispatches to"| JTD_S
+
+    %% jira-ticket-developer → Sitecore skills
+    JTD_S -->|"routes to"| XC
+    JTD_S -->|"routes to"| XP
+    JTD_S -->|"routes to"| XE
+
+    %% jira-ticket-developer → figma-developer (when ticket has Figma URL)
+    JTD_S -->|"Figma URL detected"| FD_S
+
+    %% figma-developer → Figma sub-skills
+    FD_S -->|"invokes"| FID
+    FD_S -->|"invokes"| FDT
+    FD_S -->|"invokes"| FTR
+    FD_S -->|"invokes"| FST
+    FD_S -->|"invokes"| IPS
+
+    %% On-demand → figma-developer
+    OD_TG -->|"dispatches to"| FD_S
+
+    %% Content Migration → extract-page-components
+    CM -->|"uses synopsis"| EPC
+
+    %% Session close — retrospective
+    PD -->|"session close"| SR
+
+    %% Skill → Skill dependencies
+    FDT -->|"requires"| FTR
+
+    subgraph SharedInstructions ["Shared Instructions"]
+        I_JIRA["jira"]
+        I_FIGMA["figma"]
+        I_AS["analysis-schema"]
+        I_RULES["vxa-core-rules"]
+        I_PAT["vxa-patterns"]
+        I_AP["accessibility-performance"]
+        I_PC["project-context"]
+        I_NG["nextjs-guidelines"]
+        I_TW["tailwind"]
+        I_CLI["xmc-authoring-cli"]
+        I_A11Y["accessibility"]
+    end
+
+    subgraph SitecoreInstructions ["Sitecore Template Instructions"]
+        I_REND["xmc-renderings"]
+        I_PAGES["xmc-pages"]
+        I_ENUMS["xmc-enumerations"]
+    end
+
+    subgraph NextjsFileInstructions ["Next.js File Instructions"]
+        I_COMP["nextjs-file-main-component"]
+        I_PROPS["nextjs-file-props"]
+        I_MOCK["nextjs-file-mock"]
+        I_VAR["nextjs-file-variant"]
+        I_STORY["nextjs-file-story"]
+        I_DICT["nextjs-file-dictionary"]
+        I_HOOKS["nextjs-file-hooks"]
+        I_UTIL["nextjs-file-utilities"]
+    end
+
+    %% Agent → Instruction edges
+    PA -.->|"reads"| I_JIRA
+    PA -.->|"reads"| I_FIGMA
+    PA -.->|"reads"| I_AS
+
+    PD -.->|"reads"| I_JIRA
+    PD -.->|"reads"| I_FIGMA
+    PD -.->|"reads"| I_PC
+    PD -.->|"reads"| I_NG
+    PD -.->|"reads"| I_TW
+    PD -.->|"reads"| I_AS
+    PD -.->|"reads"| I_A11Y
+
+    CM -.->|"reads"| I_AS
+    CM -.->|"reads"| I_CLI
+    CM -.->|"reads"| I_JIRA
+
+    %% Skill → Reference edges
+    JTD_S -.->|"reads"| I_RULES
+    FD_S -.->|"reads"| I_RULES
+    FD_S -.->|"reads"| I_PAT
+    FD_S -.->|"reads"| I_AP
+
+    %% Skill → Instruction edges
+    JTD_S -.->|"reads"| I_JIRA
+    JTD_S -.->|"reads"| I_PC
+    JTD_S -.->|"reads"| I_NG
+    JTD_S -.->|"reads"| I_TW
+    XC -.->|"reads"| I_REND
+    XC -.->|"reads"| I_CLI
+    XC -.->|"reads"| I_TW
+    XC -.->|"reads"| I_FIGMA
+    XC -.->|"reads"| I_COMP
+    XC -.->|"reads"| I_PROPS
+    XC -.->|"reads"| I_MOCK
+    XC -.->|"reads"| I_VAR
+    XC -.->|"reads"| I_STORY
+    XC -.->|"reads"| I_DICT
+    XC -.->|"reads"| I_HOOKS
+    XC -.->|"reads"| I_UTIL
+    XP -.->|"reads"| I_PAGES
+    XP -.->|"reads"| I_CLI
+    XE -.->|"reads"| I_ENUMS
+    XE -.->|"reads"| I_CLI
+    EPC -.->|"reads"| I_NG
+    FST -.->|"reads"| I_FIGMA
+
+    %% A11y audit → instruction
+    OD_A11Y -.->|"reads"| I_A11Y
+    OD_A11Y -.->|"reads"| I_AP
+
+    %% Styling
+    classDef agent fill:#4A90D9,stroke:#2C5F8A,color:white,stroke-width:2px
+    classDef skill fill:#50C878,stroke:#2E8B57,color:white,stroke-width:2px
+    classDef instruction fill:#F5A623,stroke:#D4891C,color:white,stroke-width:1px
+    classDef scaffold fill:#999,stroke:#666,color:white,stroke-width:1px,stroke-dasharray:5
+    classDef scope fill:#7B68EE,stroke:#5B48CE,color:white,stroke-width:1px
+    classDef ondemand fill:#9370DB,stroke:#7B52B4,color:white,stroke-width:1px,stroke-dasharray:3
+
+    class PA,PD agent
+    class CM scaffold
+    class S1,S2,S3 scope
+    class OD_TG,OD_A11Y ondemand
+    class JTD_S,FD_S,XC,XP,XE,FTR,FDT,FST,FID,IPS,EPC,SR skill
+    class I_JIRA,I_FIGMA,I_AS,I_PC,I_NG,I_TW,I_CLI,I_A11Y,I_RULES,I_PAT,I_AP,I_REND,I_PAGES,I_ENUMS,I_COMP,I_PROPS,I_MOCK,I_VAR,I_STORY,I_DICT,I_HOOKS,I_UTIL instruction

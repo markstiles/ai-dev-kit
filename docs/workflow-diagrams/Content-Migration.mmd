@@ -1,0 +1,55 @@
+---
+title: Content Migration Agent Workflow
+---
+stateDiagram-v2
+    direction TB
+    
+    [*] --> AssessState : Session Start
+
+    AssessState --> Phase1_Export : Configure new site
+    AssessState --> Phase2_Plan : Data already exported
+    AssessState --> Phase3_Import : Plan already exists
+
+    state "Phase 1: Export" as Phase1_Export {
+        direction LR
+        [*] --> ConfigSource
+        ConfigSource --> DetectLocales
+        DetectLocales --> CrawlExecution
+        
+        state CrawlExecution {
+            direction TB
+            PlaywrightMCP : Browser Connector (Playwright MCP)
+            HttpCrawler : HTTP Connector
+            ParallelCrawler : Subagent Dispatch (parallel-crawler)
+            
+            ParallelCrawler --> PlaywrightMCP
+        }
+        
+        CrawlExecution --> SaveExtraction : Persist HTML/Media
+        SaveExtraction --> [*]
+    }
+
+    state "Phase 2: Plan" as Phase2_Plan {
+        direction TB
+        [*] --> AnalyzeData
+        AnalyzeData --> ReviewSpecs : Load client instructions
+        ReviewSpecs --> RunAlignment : Tech-specific skill (e.g. kontent-ai-align-content-to-models)
+        RunAlignment --> DetermineTopology : Flat vs Recursive Tree
+        DetermineTopology --> BuildPlan : Output JSON/MD
+        BuildPlan --> [*]
+    }
+
+    state "Phase 3: Import" as Phase3_Import {
+        direction TB
+        [*] --> TestBatch : Target 5-10 pages
+        TestBatch --> DryRun : CLI dry-run import
+        DryRun --> GenerateQA : migration-qa-test-cases skill
+        GenerateQA --> UserApproval : Review preview & test sheet
+        UserApproval --> LiveImport : Remove --dry-run flag
+        LiveImport --> EndpointPlugin : (e.g. Kontent.ai MCP, Sitecore GraphQL)
+        EndpointPlugin --> [*]
+    }
+
+    Phase1_Export --> Phase2_Plan
+    Phase2_Plan --> Phase3_Import
+    Phase3_Import --> [*]
