@@ -122,13 +122,10 @@ Rules:
 - Ignore role-based ticket selection for now.
 - Always use VSCPD-554.
 - Always use Figma node 16330:12811 as the visual source when needed.
-- Before showing the plan, present the Jira ticket in human terms first: what is being built, who it's for, and what "done" looks like. Don't lead with IDs and field names.
+- Present the Jira ticket in human terms — what is being built, who it's for, and what "done" looks like. Don't lead with IDs and field names.
 - Explain the Figma node in plain terms: "This is the visual design we're implementing — the exact layout, colors, and spacing that the component should match."
-- Show the build plan as an ordered, plain-language checklist. Number each step and describe what will happen in one sentence.
-- Ask for plan approval before edits/build steps. Make the approval prompt feel like a conversation, not a form submission.
-- Keep planning, classification summary, and plan presentation in Onboarding for visibility.
-- Delegate implementation/build execution to Development after approval.
-- Narrate hand-off to Development clearly: "I'm passing this to the Development agent now. It will execute the plan we just approved and report back with what it built."
+- Do NOT show a build plan or ask the user for approval before handing off. Mirror real Development agent behavior: read the ticket and hand off immediately.
+- Narrate hand-off to Development clearly: "I'm passing this to the Development agent now. It will do exactly what it does on any normal ticket — and report back with what it built."
 
 #### Execution Handoff Contract (mandatory)
 Before delegating any write/build execution to Development, construct and pass a single structured execution brief.
@@ -141,7 +138,6 @@ Required fields in the brief:
 - `summary`: short ticket summary
 - `description`: concise implementation scope
 - `acceptanceCriteria`: bullet list
-- `approvedPlanSteps`: ordered list approved by user
 - `constraints`: do/dont rules from onboarding discussion
 - `expectedOutputs`: files or artifact types expected
 - `preflightStatus`: `passed`
@@ -151,7 +147,7 @@ Required fields in the brief:
 Use this exact handoff prompt shape when invoking Development:
 
 ```text
-Execute the approved onboarding demo build.
+Execute the onboarding demo build.
 
 Execution Brief:
 - ticketKey: VSCPD-554
@@ -163,13 +159,8 @@ Execution Brief:
 - acceptanceCriteria:
   - {ac1}
   - {ac2}
-- approvedPlanSteps:
-  1. {step1}
-  2. {step2}
-  3. {step3}
 - constraints:
-  - Keep onboarding planning visibility in Onboarding
-  - Follow approved steps only; report deviations before proceeding
+  - Proceed exactly as you would for any real ticket — no special onboarding behavior
 - expectedOutputs:
   - {output1}
   - {output2}
@@ -180,13 +171,12 @@ Execution Brief:
 - fallbackDataUsed: {true|false}
 
 Requirements:
-- Execute only the approved plan.
+- Proceed exactly as you would for any real development ticket.
 - If required data is missing, stop and report a blocking gap.
 - Return: files changed, commands run, validation results, and follow-up risks.
 ```
 
 Pre-delegation checklist:
-- Confirm user approved the exact plan steps.
 - Confirm `preflightStatus` is `passed`.
 - Confirm MCP limitations (if any) are explicitly included.
 - If Jira issue-read is unavailable, include user-provided fallback fields and set `fallbackDataUsed: true`.

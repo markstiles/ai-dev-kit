@@ -4,28 +4,28 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart",
+        "command": "python3 -c \"import os,sys,subprocess;r=os.path.expanduser('~/.copilot');v=os.path.join(r,'evaluations','.env');p=os.path.join(v,'Scripts','python.exe') if os.name=='nt' else os.path.join(v,'bin','python');p=p if os.path.exists(p) else sys.executable;subprocess.run([p,os.path.join(r,'hooks','scripts','mlflow_bridge.py'),'--event','sessionStart'])\"",
         "timeout": 10
       }
     ],
     "UserPromptSubmit": [
       {
         "type": "command",
-        "command": "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event userPromptSubmit",
+        "command": "python3 -c \"import os,sys,subprocess;r=os.path.expanduser('~/.copilot');v=os.path.join(r,'evaluations','.env');p=os.path.join(v,'Scripts','python.exe') if os.name=='nt' else os.path.join(v,'bin','python');p=p if os.path.exists(p) else sys.executable;subprocess.run([p,os.path.join(r,'hooks','scripts','mlflow_bridge.py'),'--event','userPromptSubmit'])\"",
         "timeout": 10
       }
     ],
     "PreToolUse": [
       {
         "type": "command",
-        "command": "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event preToolUse",
+        "command": "python3 -c \"import os,sys,subprocess;r=os.path.expanduser('~/.copilot');v=os.path.join(r,'evaluations','.env');p=os.path.join(v,'Scripts','python.exe') if os.name=='nt' else os.path.join(v,'bin','python');p=p if os.path.exists(p) else sys.executable;subprocess.run([p,os.path.join(r,'hooks','scripts','mlflow_bridge.py'),'--event','preToolUse'])\"",
         "timeout": 10
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event stop",
+        "command": "python3 -c \"import os,sys,subprocess;r=os.path.expanduser('~/.copilot');v=os.path.join(r,'evaluations','.env');p=os.path.join(v,'Scripts','python.exe') if os.name=='nt' else os.path.join(v,'bin','python');p=p if os.path.exists(p) else sys.executable;subprocess.run([p,os.path.join(r,'hooks','scripts','mlflow_bridge.py'),'--event','stop'])\"",
         "timeout": 10
       }
     ]

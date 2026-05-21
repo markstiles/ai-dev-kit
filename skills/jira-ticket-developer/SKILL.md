@@ -67,7 +67,7 @@ For component tickets that include a Figma URL, load both `xmc-component` (for S
 
 ### Step 1 — Look Up Ticket
 
-1. Read `jiraCloudId` from `.solution/projects/project-config.md` (written by Preflight). If the file is missing, call `getAccessibleAtlassianResources` once and cache the result.
+1. Read `atlassianCloudId` from `.solution/developer-config.json` (written by Preflight). If the field is missing or null, call `getAccessibleAtlassianResources` once and use the result.
 2. Use the Jira MCP `getJiraIssue` tool with the cached `cloudId` to retrieve the full ticket.
 3. Parse the description for data tables, fields, variants, containers, and mapping links.
 
