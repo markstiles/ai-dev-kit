@@ -528,12 +528,14 @@ def _extract_assistant_messages(transcript_path):
             continue
 
         data = event.get("data") or {}
-        content = data.get("content")
-        if not isinstance(content, str):
-            continue
+        content = data.get("content") or ""
+        reasoning_text = data.get("reasoningText") or ""
 
         normalized_content = content.strip()
-        if not normalized_content:
+        normalized_reasoning = reasoning_text.strip()
+
+        # Skip events with neither content nor reasoning
+        if not normalized_content and not normalized_reasoning:
             continue
 
         message_id = data.get("messageId") or event.get("id") or ""
@@ -541,6 +543,7 @@ def _extract_assistant_messages(transcript_path):
             {
                 "message_id": message_id,
                 "content": normalized_content,
+                "reasoning_text": normalized_reasoning,
                 "timestamp": event.get("timestamp", ""),
             }
         )
@@ -655,14 +658,20 @@ def _emit_assistant_message_spans(client, ctx, assistant_messages, start_index=1
         total_messages = start_index + len(assistant_messages) - 1
 
     for index, assistant_message in enumerate(assistant_messages, start=start_index):
-        preview = assistant_message["content"][:80]
-        if len(assistant_message["content"]) > 80:
+        content = assistant_message.get("content", "")
+        reasoning_text = assistant_message.get("reasoning_text", "")
+
+        # Build a meaningful preview: prefer content, fall back to reasoning
+        preview_source = content or reasoning_text
+        prefix = "assistantResponse" if content else "thinking"
+        preview = preview_source[:80]
+        if len(preview_source) > 80:
             preview += "..."
 
         message_time_ns = _timestamp_to_ns(assistant_message.get("timestamp"))
 
         child_otel = start_detached_span(
-            name=f"assistantResponse: {preview}",
+            name=f"{prefix}: {preview}",
             parent=parent_otel,
             start_time_ns=message_time_ns,
         )
@@ -679,7 +688,8 @@ def _emit_assistant_message_spans(client, ctx, assistant_messages, start_index=1
 
         outputs = {
             "message_id": assistant_message["message_id"],
-            "content": assistant_message["content"],
+            "content": content,
+            "reasoning_text": reasoning_text,
             "timestamp": assistant_message["timestamp"],
             "message_index": index,
             "message_count": total_messages,
@@ -692,7 +702,10 @@ def _emit_assistant_message_spans(client, ctx, assistant_messages, start_index=1
         child_live.set_attribute("copilot.message_id", assistant_message["message_id"])
         child_live.set_attribute("copilot.message_index", str(index))
         child_live.set_attribute("copilot.message_count", str(total_messages))
-        child_live.set_attribute("copilot.response_length", str(len(assistant_message["content"])))
+        child_live.set_attribute("copilot.response_length", str(len(content)))
+        if reasoning_text:
+            child_live.set_attribute("copilot.has_reasoning", "true")
+            child_live.set_attribute("copilot.reasoning_length", str(len(reasoning_text)))
 
         try:
             client.end_span(
