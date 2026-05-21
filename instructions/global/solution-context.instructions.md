@@ -73,7 +73,7 @@ When provided with a Figma design link in a JIRA ticket, you should analyze the 
 
 When building complex or high-volume workflows (like web crawling or batch processing), push orchestration to the Agent layer using `#runSubagent` and `context: fork` (in SKILL.md).
 
-- **"Fat Agent / Thin Skill" Architecture**: Avoid writing rigid, single-threaded Node.js loops. Instead, design single-purpose, stateless workers (e.g., `crawl-single-url` or `extract-glossary-chunk`) that the Agent can dispatch concurrently. This prevents independent failures from crashing the entire queue.
+- **"Fat Agent / Thin Skill" Architecture**: Avoid writing rigid, single-threaded Node.js loops. Instead, design single-purpose, stateless workers (e.g., `playwright-parallel-crawler` or `extract-glossary-chunk`) that the Agent can dispatch concurrently. This prevents independent failures from crashing the entire queue.
 - Use the `/fleet` command or `#runSubagent` directives to spin up multiple instances of a skill simultaneously across different forks without muddying the main conversation history.
 
 ### Data Ingestion & Web Application Firewalls (WAF)
