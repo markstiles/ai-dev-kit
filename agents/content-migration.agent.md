@@ -84,6 +84,36 @@ We are building a highly modular system where **Sources** and **Endpoints** are 
 3. **Import Plan:** Maps the extracted data to a designated target system (e.g., Kontent.ai, Sitecore). The import plan identifies which specific assets and endpoints to hit. This tells the agent which specialized pipeline and scripts to generate/use.
 4. **Import Execution:** Uses the compiled Import Plan to push data via the target system's designated endpoint.
 
+### Skill Pipeline Definitions
+
+The content-migration build phases must track named pipeline stages. Each stage owns either a default skill or an ordered list of skills.
+
+#### Phase Export Mapping Pipeline
+
+- `exporter`: `playwright-parallel-crawler`
+
+#### Phase Import Mapping Pipeline
+
+- `component-extractor`:
+  - `kontent-ai-extract-all-html-components`
+- `file-page-mapper`:
+  - `kontent-ai-sync-page-nodes`
+  - `kontent-ai-align-content-to-models`
+  - `kontent-ai-alignment-summary`
+  - `kontent-ai-file-to-node-lookup`
+  - `kontent-ai-migration-tracker-link-checker`
+- `importer`:
+  - `kontent-ai-global-elements-import`
+  - `kontent-ai-import`
+
+Custom import implementations may add extra named steps to the pipeline. When a user is implementing a new task that does not fit one of the existing stages above, you must prompt them to provide:
+
+1. the new step name
+2. which pipeline stage it belongs to
+3. where it should run relative to the existing steps
+
+Do not create anonymous or implied custom steps. Every added step must be named explicitly in the plan.
+
 ### Separation of Concerns
 
 - **CLI Engine (reusable core)** — Contains the generic runners, runners, crawlers, locale detection, and endpoint plugins (e.g., `SitecoreAuthoringPlugin`, `KontentAiPlugin`). Shared across all projects and handles the orchestration of Plans.
@@ -184,6 +214,12 @@ For static pages that don't strictly require rendering, you can still use the Pl
 | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | [extract-page-components](../skills/extract-page-components/SKILL.md)                       | Page-level component extraction; produces a synopsis the alignment skill can consume |
 | [kontent-ai-align-content-to-models](../skills/kontent-ai-align-content-to-models/SKILL.md) | Map DOM trees recursively into Kontent.ai schemas                                    |
+| [kontent-ai-extract-all-html-components](../skills/kontent-ai-extract-all-html-components/SKILL.md) | Import pipeline component-extractor step for site-wide HTML component inventory |
+| [kontent-ai-sync-page-nodes](../skills/kontent-ai-sync-page-nodes/SKILL.md)                 | Import pipeline file-page-mapper step for fetching page_node lookup data             |
+| [kontent-ai-alignment-summary](../skills/kontent-ai-alignment-summary/SKILL.md)             | Import pipeline file-page-mapper review step for aggregate alignment coverage        |
+| [kontent-ai-file-to-node-lookup](../skills/kontent-ai-file-to-node-lookup/SKILL.md)         | Import pipeline file-page-mapper step for resolving HTML files to page nodes         |
+| [kontent-ai-migration-tracker-link-checker](../skills/kontent-ai-migration-tracker-link-checker/SKILL.md) | Import pipeline file-page-mapper audit step for renamed and net-new pages |
+| [kontent-ai-global-elements-import](../skills/kontent-ai-global-elements-import/SKILL.md)   | Import pipeline importer step for header/footer and shared global content            |
 | [kontent-ai-import](../skills/kontent-ai-import/SKILL.md)                                   | Final page-content import phase — builds report-first import plans and import-ready field payloads |
 
 ## CLI Commands
@@ -452,8 +488,9 @@ There is no rigid JSON schema enforced by this agent for the plan. Instead:
 1. **Ask**: What is the source? (website URL, API endpoint, database, file system)
 2. **Detect or ask**: What locales does the site have? (auto-detect with `--detect-locales` or ask the user)
 3. **Ask**: Which locales should we export? (default: all detected)
-4. **Ask**: Does the site need screenshots, or robust crawling? (Playwright MCP using the `browser` connector is the standard approach for this project)
-5. **Create** the site folder and export definition
+4. **Confirm the exporter step**: default to `playwright-parallel-crawler` for the export mapping pipeline unless the user explicitly needs a different exporter strategy
+5. **Ask**: Does the site need screenshots, or robust crawling? (Playwright MCP using the `browser` connector is the standard approach for this project)
+6. **Create** the site folder and export definition
 
 ## Phase 2 — Export Execution
 
@@ -484,10 +521,12 @@ See **Available Connectors** table above for the full list. Key decision:
 
 1. **Analyze** — run `npx vxa migration:plan:analyze <site>` to see what data is available
 2. **Review Project Specifications** — Check the site folder and `export-definition.json` config to determine the target CMS content model strategy and which specific implementation tools/skills to use.
-3. **Run alignment** — refer to the migration config and invoke the appropriate technology-specific mapping skill or node scripts so the plan can be informed by candidate type mappings.
-4. **Determine Ingestion Topology** — Confirm with the user if this requires a flat transform list, or a custom dynamic tree walker based on the alignment results.
-5. **Build** the plan logic interactively. If it's a flat structure, draft standard CLI JSON groups. If it requires specialized handling, design the subagent runbook or Node ingestion strategy.
-6. **Save** the plan output natively within the `export-definition.json` manifest.
+3. **Map the work onto the import pipeline stages** — component-extractor, file-page-mapper, and importer.
+4. **Run the default file-page-mapper sequence** as applicable: `kontent-ai-sync-page-nodes` → `kontent-ai-align-content-to-models` → `kontent-ai-alignment-summary` → `kontent-ai-file-to-node-lookup` → `kontent-ai-migration-tracker-link-checker`.
+5. **Determine Ingestion Topology** — Confirm with the user if this requires the default pipeline only, or a custom dynamic tree walker / extra custom pipeline steps.
+6. **Prompt for named custom steps when needed** — if the task requires any extra import step beyond the default pipeline, ask the user to provide the step name, owning stage, and execution position before adding it.
+7. **Build** the plan logic interactively. If it's a flat structure, draft standard CLI JSON groups. If it requires specialized handling, design the subagent runbook or Node ingestion strategy.
+8. **Save** the plan output natively within the `export-definition.json` manifest.
 
 ### Matching Rules & Transforms
 
@@ -500,11 +539,12 @@ Whatever model is chosen (flat JSON or dynamic script), you must document how th
 1. **Present** the plan summary: groups, order, dependencies, matching rules per group
 2. **Ask**: Run all groups or specific ones? All locales or specific ones?
 3. **Default to a test-batch first** — propose 5–10 page slugs and `--dry-run` before any live run; only proceed to a live import when the user confirms the dry-run report looks correct
-4. **Generate page import previews** — use [`kontent-ai-import`](../skills/kontent-ai-import/SKILL.md) for representative pages when field-level import decisions need to be reviewed before live writes
-5. **Create** the import definition. Persist `dryRun` and `limit` on the definition when the user wants those baked in; otherwise pass them only as CLI flags for that single run
-6. **Confirm**: "I'm about to push X items to Y. Proceed?" — repeat for the live run after the dry-run is approved
-7. **Execute** the import, reporting per-group progress and (for dry-runs) the report path under `.solution/migrations/<site>/dry-runs/`
-8. **Report** results: successes, failures, skips, and the verdict mix (create / update / skip) on dry-runs
+4. **Run importer previews by stage** — use [`kontent-ai-global-elements-import`](../skills/kontent-ai-global-elements-import/SKILL.md) for shared header/footer/global chrome work and [`kontent-ai-import`](../skills/kontent-ai-import/SKILL.md) for page-level field imports.
+5. **Verify any custom named steps** — if the plan includes custom importer steps, confirm their execution order and scope before running them.
+6. **Create** the import definition. Persist `dryRun` and `limit` on the definition when the user wants those baked in; otherwise pass them only as CLI flags for that single run
+7. **Confirm**: "I'm about to push X items to Y. Proceed?" — repeat for the live run after the dry-run is approved
+8. **Execute** the import, reporting per-group progress and (for dry-runs) the report path under `.solution/migrations/<site>/dry-runs/`
+9. **Report** results: successes, failures, skips, and the verdict mix (create / update / skip) on dry-runs
 
 ### Endpoint Plugins
 
@@ -531,3 +571,5 @@ See **Available Endpoint Plugins** table above. Use `sitecore-authoring` for loc
 16. **Log everything** — every import operation is logged for audit; dry-runs additionally write a structured report under `dry-runs/`
 17. **Project data stays in `.solution/migrations/`** — never modify CLI core code for project-specific work; 
 18. **Custom ingestion architectures** — Some endpoint plugins only return structured previews on dry-run; actual live writes for these systems happen by the agent calling MCP tools directly using the subagent payloads as input.
+19. **Track named pipeline steps** — export and import work must be described in terms of named pipeline stages and steps.
+20. **Name custom steps explicitly** — when a new task extends the default pipeline, require the user to provide the custom step name and placement before adding it to the plan.
