@@ -50,3 +50,4 @@ ide/
 command-history-state.json
 config.json
 hooks/mlflow-tracker.json
+vscode.session.metadata.cache.json

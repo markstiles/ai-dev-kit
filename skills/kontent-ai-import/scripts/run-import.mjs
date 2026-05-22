@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * test-page-import.mjs
+ * run-import.mjs
  *
- * Builds a mock content object from HTML selectors defined in kontent-ai-analyzer-rules.json,
- * optionally compares it to the live Kontent.ai variant, and writes a markdown report.
+ * Builds a proposed import payload from HTML selectors defined in
+ * kontent-ai-analyzer-rules.json, optionally compares it to the live Kontent.ai
+ * variant, and writes a markdown import plan.
  *
  * Usage:
- *   node test-page-import.mjs <htmlFile> <htmlBaseDir> <analyzerRulesPath>
+ *   node run-import.mjs <htmlFile> <htmlBaseDir> <analyzerRulesPath>
  *     <pageNodesPath> <localLangCode> <cmsPathPrefix> <cmsLangId> <outputDir>
  *
  * Env vars (optional — enables live CMS comparison):
@@ -15,18 +16,40 @@
  */
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
+import { createRequire } from 'module';
 import { join, relative, dirname, resolve } from 'path';
 
-// ── Dependency check ────────────────────────────────────────────────────────
+function findPackageRoot(startDir) {
+  let currentDir = resolve(startDir);
+
+  while (true) {
+    const packageJsonPath = join(currentDir, 'package.json');
+    if (existsSync(packageJsonPath)) {
+      return currentDir;
+    }
+
+    const parentDir = dirname(currentDir);
+    if (parentDir === currentDir) {
+      return process.cwd();
+    }
+
+    currentDir = parentDir;
+  }
+}
+
+const packageRoot = findPackageRoot(process.cwd());
+const workspaceRequire = createRequire(join(packageRoot, 'package.json'));
+
 let parse;
+let dotenvConfig;
 try {
-  ({ parse } = await import('node-html-parser'));
+  ({ parse } = workspaceRequire('node-html-parser'));
+  ({ config: dotenvConfig } = workspaceRequire('dotenv'));
 } catch {
-  console.error('Missing dependency: run `npm install node-html-parser` in the workspace root.');
+  console.error('Missing dependency: run `npm install` in the workspace root.');
   process.exit(1);
 }
 
-// ── Args ────────────────────────────────────────────────────────────────────
 const [
   ,, htmlFile, htmlBaseDir, analyzerRulesPath,
   pageNodesPath, localLangCode, cmsPathPrefix, cmsLangId, outputDir
@@ -35,7 +58,7 @@ const [
 if (!htmlFile || !htmlBaseDir || !analyzerRulesPath || !pageNodesPath ||
     !localLangCode || cmsPathPrefix === undefined || !cmsLangId || !outputDir) {
   console.error([
-    'Usage: node test-page-import.mjs',
+    'Usage: node run-import.mjs',
     '  <htmlFile>          path to the HTML file',
     '  <htmlBaseDir>       root HTML directory (used to derive the URL path)',
     '  <analyzerRulesPath> path to kontent-ai-analyzer-rules.json',
@@ -43,7 +66,7 @@ if (!htmlFile || !htmlBaseDir || !analyzerRulesPath || !pageNodesPath ||
     '  <localLangCode>     local locale code, e.g. en-us',
     '  <cmsPathPrefix>     prefix used in page-nodes.json keys, e.g. master (pass "" for none)',
     '  <cmsLangId>         Kontent.ai language UUID, e.g. 00000000-0000-0000-0000-000000000000',
-    '  <outputDir>         output directory for markdown reports',
+    '  <outputDir>         output directory for markdown import plans',
     '',
     'Env vars (optional, or auto-loaded from .env in the site folder):',
     '  KONTENT_API_KEY',
@@ -52,13 +75,10 @@ if (!htmlFile || !htmlBaseDir || !analyzerRulesPath || !pageNodesPath ||
   process.exit(1);
 }
 
-// ── Auto-load .env from the site folder (sibling of kontent-ai-analyzer-rules.json) ─────
-// Explicit shell env vars always win; .env only fills gaps.
 const siteDir = dirname(resolve(analyzerRulesPath));
 const envPath = join(siteDir, '.env');
 if (existsSync(envPath)) {
-  const { config } = await import('dotenv');
-  const result = config({ path: envPath, override: false });
+  const result = dotenvConfig({ path: envPath, override: false });
   if (result.error) {
     console.warn(`Warning: could not parse .env at ${envPath}: ${result.error.message}`);
   } else {
@@ -70,7 +90,6 @@ const KONTENT_API_KEY = process.env.KONTENT_API_KEY;
 const KONTENT_ENVIRONMENT_ID = process.env.KONTENT_ENVIRONMENT_ID;
 const canFetchCms = !!(KONTENT_API_KEY && KONTENT_ENVIRONMENT_ID);
 
-// ── Load files ───────────────────────────────────────────────────────────────
 const analyzerRules = JSON.parse(readFileSync(analyzerRulesPath, 'utf8'));
 const pageNodes = JSON.parse(readFileSync(pageNodesPath, 'utf8'));
 const htmlContent = readFileSync(htmlFile, 'utf8');
@@ -78,16 +97,11 @@ const htmlContent = readFileSync(htmlFile, 'utf8');
 const componentMappings = analyzerRules.componentMappings || {};
 const ignoreComponents = new Set(analyzerRules.ignoreComponents || []);
 
-// ── Derive URL path from file path ───────────────────────────────────────────
 function deriveUrlPath(filePath, baseDir, localLang) {
   let rel = relative(baseDir, filePath).replace(/\\/g, '/');
-  // Strip .html extension
   rel = rel.replace(/\.html$/, '');
-  // Strip trailing /index or bare index
   rel = rel.replace(/\/index$/, '').replace(/^index$/, '');
-  // Ensure leading slash
   if (!rel.startsWith('/')) rel = '/' + rel;
-  // Strip local lang prefix if present
   const prefix = '/' + localLang;
   if (rel.startsWith(prefix + '/')) rel = rel.slice(prefix.length);
   else if (rel === prefix) rel = '/';
@@ -96,7 +110,6 @@ function deriveUrlPath(filePath, baseDir, localLang) {
 
 const urlPath = deriveUrlPath(htmlFile, htmlBaseDir, localLangCode);
 
-// ── Look up page node ────────────────────────────────────────────────────────
 function findPageNode(path, nodes, cmsPrefix) {
   let pre = (cmsPrefix === '/' || cmsPrefix === '') ? '' : cmsPrefix;
   if (pre && !pre.startsWith('/')) pre = '/' + pre;
@@ -105,37 +118,30 @@ function findPageNode(path, nodes, cmsPrefix) {
     `${pre}${path === '/' ? '' : path}/`,
     path,
     `${path === '/' ? '' : path}/`,
-  ].filter((v, i, a) => a.indexOf(v) === i);
+  ].filter((value, index, all) => all.indexOf(value) === index);
 
-  for (const p of permutations) {
-    if (nodes[p]) return { nodeId: nodes[p].id, matchedPath: p };
+  for (const candidatePath of permutations) {
+    if (nodes[candidatePath]) return { nodeId: nodes[candidatePath].id, matchedPath: candidatePath };
   }
   return null;
 }
 
 const pageNodeMatch = findPageNode(urlPath, pageNodes, cmsPathPrefix);
-
-// ── Parse HTML ───────────────────────────────────────────────────────────────
 const root = parse(htmlContent);
 
-// ── Find components ──────────────────────────────────────────────────────────
-// Components are identified by class="component <name> ..."
 const foundComponents = [];
-for (const el of root.querySelectorAll('[class]')) {
-  const tokens = (el.getAttribute('class') || '').split(/\s+/);
+for (const element of root.querySelectorAll('[class]')) {
+  const tokens = (element.getAttribute('class') || '').split(/\s+/);
   const name = tokens[1];
   if (tokens[0] === 'component' && name && !ignoreComponents.has(name)) {
-    foundComponents.push({ element: el, componentName: name });
+    foundComponents.push({ element, componentName: name });
   }
 }
 
-// ── Extract field values ─────────────────────────────────────────────────────
 function extractField(componentEl, fieldRule) {
-  // Static value declared in the rule
   if (fieldRule.value !== undefined) {
     return { value: String(fieldRule.value), source: 'static' };
   }
-  // Page URL injection
   if (fieldRule.source === 'pageCanonicalUrl') {
     return { value: urlPath, source: 'url' };
   }
@@ -143,16 +149,22 @@ function extractField(componentEl, fieldRule) {
     return { value: null, source: 'none' };
   }
 
-  // Try component scope first, then fall back to full page
   for (const scope of [componentEl, root]) {
     const found = scope.querySelector(fieldRule.selector);
     if (!found) continue;
     let value;
     switch (fieldRule.extract) {
-      case 'text':      value = found.textContent?.trim() || null; break;
-      case 'html':      value = found.innerHTML?.trim() || null; break;
-      case 'attribute': value = found.getAttribute(fieldRule.attribute) || null; break;
-      default:          value = found.textContent?.trim() || null;
+      case 'text':
+        value = found.textContent?.trim() || null;
+        break;
+      case 'html':
+        value = found.innerHTML?.trim() || null;
+        break;
+      case 'attribute':
+        value = found.getAttribute(fieldRule.attribute) || null;
+        break;
+      default:
+        value = found.textContent?.trim() || null;
     }
     if (value) return { value, source: scope === componentEl ? 'component' : 'page' };
   }
@@ -164,7 +176,7 @@ for (const { element, componentName } of foundComponents) {
   const mapping = componentMappings[componentName];
   if (!mapping) continue;
 
-  const compResult = {
+  const componentResult = {
     componentName,
     kontentType: mapping.kontentType?.name || '(unknown)',
     kontentTypeId: mapping.kontentType?.id || null,
@@ -174,7 +186,7 @@ for (const { element, componentName } of foundComponents) {
 
   for (const [fieldName, fieldRule] of Object.entries(mapping.fields || {})) {
     const { value: extractedValue, source: extractSource } = extractField(element, fieldRule);
-    compResult.fields[fieldName] = {
+    componentResult.fields[fieldName] = {
       fieldId: fieldRule.kontentField?.id || null,
       extractedValue,
       extractSource,
@@ -183,10 +195,9 @@ for (const { element, componentName } of foundComponents) {
     };
   }
 
-  componentResults.push(compResult);
+  componentResults.push(componentResult);
 }
 
-// ── Fetch live CMS variant ───────────────────────────────────────────────────
 let cmsFieldMap = {};
 let cmsAvailable = false;
 let cmsFetchNote = null;
@@ -194,67 +205,64 @@ let cmsFetchNote = null;
 if (canFetchCms && pageNodeMatch) {
   try {
     const url = `https://manage.kontent.ai/v2/projects/${KONTENT_ENVIRONMENT_ID}/items/${pageNodeMatch.nodeId}/variants/${cmsLangId}`;
-    const resp = await fetch(url, {
+    const response = await fetch(url, {
       headers: { Authorization: `Bearer ${KONTENT_API_KEY}` },
     });
-    if (resp.status === 404) {
+    if (response.status === 404) {
       cmsFetchNote = 'Variant not found (404) — language variant may not yet exist for this page node.';
-    } else if (!resp.ok) {
-      cmsFetchNote = `CMS API error ${resp.status}: ${await resp.text()}`;
+    } else if (!response.ok) {
+      cmsFetchNote = `CMS API error ${response.status}: ${await response.text()}`;
     } else {
-      const variant = await resp.json();
-      for (const el of variant.elements || []) {
-        const raw = el.value;
-        // Normalize: null stays null; arrays (modular_content) collapse to JSON if non-empty
-        cmsFieldMap[el.element.id] =
-          raw === null              ? null :
-          Array.isArray(raw)        ? (raw.length ? JSON.stringify(raw) : null) :
-          typeof raw === 'object'   ? JSON.stringify(raw) :
-                                      String(raw);
+      const variant = await response.json();
+      for (const element of variant.elements || []) {
+        const raw = element.value;
+        cmsFieldMap[element.element.id] =
+          raw === null            ? null :
+          Array.isArray(raw)      ? (raw.length ? JSON.stringify(raw) : null) :
+          typeof raw === 'object' ? JSON.stringify(raw) :
+                                   String(raw);
       }
       cmsAvailable = true;
     }
-  } catch (err) {
-    cmsFetchNote = `Network error: ${err.message}`;
+  } catch (error) {
+    cmsFetchNote = `Network error: ${error.message}`;
   }
 } else if (canFetchCms && !pageNodeMatch) {
   cmsFetchNote = 'Page node not found in page-nodes.json — cannot fetch CMS variant.';
 } else if (!canFetchCms) {
-  cmsFetchNote = 'KONTENT_API_KEY / KONTENT_ENVIRONMENT_ID not set — running in extraction-only mode.';
+  cmsFetchNote = 'KONTENT_API_KEY / KONTENT_ENVIRONMENT_ID not set — running in extraction-only import preview mode.';
 }
 
-// ── Compare ──────────────────────────────────────────────────────────────────
 function classify(extracted, cms) {
-  const hasEx = extracted !== null && extracted !== '';
+  const hasExtracted = extracted !== null && extracted !== '';
   const hasCms = cms !== null && cms !== undefined && cms !== '' && cms !== 'null';
-  if (hasCms && hasEx) {
-    const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
-    return norm(extracted) === norm(cms) ? 'populated' : 'drift';
+  if (hasCms && hasExtracted) {
+    const normalize = (value) => (value || '').replace(/\s+/g, ' ').trim();
+    return normalize(extracted) === normalize(cms) ? 'populated' : 'drift';
   }
   if (hasCms) return 'populated';
-  if (hasEx)  return 'missing';
+  if (hasExtracted) return 'missing';
   return 'no-html';
 }
 
-for (const comp of componentResults) {
-  for (const field of Object.values(comp.fields)) {
+for (const component of componentResults) {
+  for (const field of Object.values(component.fields)) {
     if (cmsAvailable) {
       field.cmsValue = field.fieldId ? (cmsFieldMap[field.fieldId] ?? null) : null;
-      field.status   = classify(field.extractedValue, field.cmsValue);
+      field.status = classify(field.extractedValue, field.cmsValue);
     } else {
       field.status = field.extractedValue ? 'extractable' : 'no-html';
     }
   }
 }
 
-// ── Markdown helpers ─────────────────────────────────────────────────────────
 const STATUS_EMOJI = {
-  populated:   '✅',
-  missing:     '⚠️',
-  drift:       '🔄',
-  'no-html':   '—',
+  populated: '✅',
+  missing: '⚠️',
+  drift: '🔄',
+  'no-html': '—',
   extractable: '📤',
-  pending:     '?',
+  pending: '?',
 };
 
 function truncate(str, len = 100) {
@@ -262,17 +270,14 @@ function truncate(str, len = 100) {
   if (str === '') return '_empty_';
   const flat = String(str).replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
   const escaped = flat.replace(/\|/g, '\\|');
-  return escaped.length > len
-    ? '`' + escaped.slice(0, len) + '…`'
-    : '`' + escaped + '`';
+  return escaped.length > len ? `\`${escaped.slice(0, len)}…\`` : `\`${escaped}\``;
 }
 
-// ── Build markdown ───────────────────────────────────────────────────────────
 const pageName = urlPath === '/' ? 'homepage' : urlPath.replace(/^\//, '').replace(/\//g, '-');
 const now = new Date().toISOString();
 const lines = [];
 
-lines.push(`# Import Test: ${pageName}`, '');
+lines.push(`# Import Plan: ${pageName}`, '');
 lines.push('| | |', '|---|---|');
 lines.push(`| **Page URL** | \`${urlPath}\` |`);
 lines.push(`| **HTML File** | \`${htmlFile}\` |`);
@@ -293,69 +298,66 @@ if (componentResults.length === 0) {
   lines.push('> No mappable components found on this page.',
              '> All components may be listed in `ignoreComponents`, or none matched `componentMappings`.');
 } else {
-  for (const comp of componentResults) {
-    lines.push('---', '', `## \`${comp.componentName}\` → ${comp.kontentType}`, '');
-    if (comp.partialNote) {
-      lines.push(`> ⚠️ _${comp.partialNote}_`, '');
+  for (const component of componentResults) {
+    lines.push('---', '', `## \`${component.componentName}\` → ${component.kontentType}`, '');
+    if (component.partialNote) {
+      lines.push(`> ⚠️ _${component.partialNote}_`, '');
     }
 
-    const fieldEntries = Object.entries(comp.fields);
+    const fieldEntries = Object.entries(component.fields);
     if (fieldEntries.length === 0) {
       lines.push('_No field mappings defined._', '');
       continue;
     }
 
     if (cmsAvailable) {
-      lines.push('| Field | Extracted (HTML) | Live (CMS) | Status |',
-                 '|-------|-----------------|------------|--------|');
-      for (const [name, f] of fieldEntries) {
-        lines.push(`| **${name}** | ${truncate(f.extractedValue)} | ${truncate(f.cmsValue)} | ${STATUS_EMOJI[f.status] ?? '?'} ${f.status} |`);
+      lines.push('| Field | Proposed Import Value | Live (CMS) | Status |',
+                 '|-------|------------------------|------------|--------|');
+      for (const [name, field] of fieldEntries) {
+        lines.push(`| **${name}** | ${truncate(field.extractedValue)} | ${truncate(field.cmsValue)} | ${STATUS_EMOJI[field.status] ?? '?'} ${field.status} |`);
       }
     } else {
-      lines.push('| Field | Extracted (HTML) | Status |',
-                 '|-------|-----------------|--------|');
-      for (const [name, f] of fieldEntries) {
-        lines.push(`| **${name}** | ${truncate(f.extractedValue)} | ${STATUS_EMOJI[f.status] ?? '?'} ${f.status} |`);
+      lines.push('| Field | Proposed Import Value | Status |',
+                 '|-------|------------------------|--------|');
+      for (const [name, field] of fieldEntries) {
+        lines.push(`| **${name}** | ${truncate(field.extractedValue)} | ${STATUS_EMOJI[field.status] ?? '?'} ${field.status} |`);
       }
     }
     lines.push('');
   }
 }
 
-// Summary
-const allFields = componentResults.flatMap(c => Object.values(c.fields));
+const allFields = componentResults.flatMap((component) => Object.values(component.fields));
 const counts = {};
-for (const f of allFields) counts[f.status] = (counts[f.status] || 0) + 1;
+for (const field of allFields) counts[field.status] = (counts[field.status] || 0) + 1;
 
 lines.push('---', '', '## Summary', '');
 lines.push('| Status | Count |', '|--------|-------|');
 if (cmsAvailable) {
-  lines.push(`| ✅ populated   | ${counts.populated   || 0} |`);
-  lines.push(`| ⚠️ missing    | ${counts.missing     || 0} |`);
-  lines.push(`| 🔄 drift      | ${counts.drift       || 0} |`);
-  lines.push(`| — no-html     | ${counts['no-html']  || 0} |`);
+  lines.push(`| ✅ populated   | ${counts.populated || 0} |`);
+  lines.push(`| ⚠️ missing    | ${counts.missing || 0} |`);
+  lines.push(`| 🔄 drift      | ${counts.drift || 0} |`);
+  lines.push(`| — no-html     | ${counts['no-html'] || 0} |`);
 } else {
   lines.push(`| 📤 extractable | ${counts.extractable || 0} |`);
-  lines.push(`| — no-html      | ${counts['no-html']  || 0} |`);
+  lines.push(`| — no-html      | ${counts['no-html'] || 0} |`);
 }
 lines.push(`| **Components** | ${componentResults.length} |`);
 lines.push(`| **Fields total** | ${allFields.length} |`);
-lines.push('', '_Generated by kontent-ai-test-page-import_');
+lines.push('', '_Generated by kontent-ai-import_');
 
-const md = lines.join('\n');
-
-// ── Write output ─────────────────────────────────────────────────────────────
+const markdown = lines.join('\n');
 const relPath = relative(htmlBaseDir, htmlFile).replace(/\\/g, '/').replace(/\.html$/, '.md');
 const outPath = join(outputDir, relPath);
 const outDirPath = dirname(outPath);
 if (!existsSync(outDirPath)) mkdirSync(outDirPath, { recursive: true });
 
-writeFileSync(outPath, md, 'utf8');
+writeFileSync(outPath, markdown, 'utf8');
 
-console.log(`✅ Report: ${outPath}`);
+console.log(`✅ Import plan: ${outPath}`);
 console.log(`   Components: ${componentResults.length}  Fields: ${allFields.length}`);
 if (cmsAvailable) {
-  console.log(`   populated=${counts.populated||0}  missing=${counts.missing||0}  drift=${counts.drift||0}  no-html=${counts['no-html']||0}`);
+  console.log(`   populated=${counts.populated || 0}  missing=${counts.missing || 0}  drift=${counts.drift || 0}  no-html=${counts['no-html'] || 0}`);
 } else {
-  console.log(`   extractable=${counts.extractable||0}  no-html=${counts['no-html']||0}`);
+  console.log(`   extractable=${counts.extractable || 0}  no-html=${counts['no-html'] || 0}`);
 }

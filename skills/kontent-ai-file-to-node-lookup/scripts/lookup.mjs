@@ -1,8 +1,6 @@
-import { createManagementClient } from '@kontent-ai/management-sdk';
-import dotenv from 'dotenv';
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'fs';
-import { parse } from 'node-html-parser';
 import { join, relative, extname, dirname, resolve } from 'path';
+import { createRequire } from 'module';
 
 const DEFAULT_LANGUAGE_ID = '00000000-0000-0000-0000-000000000000';
 
@@ -27,6 +25,29 @@ if (!existsSync(htmlDir) || !existsSync(pageNodesPath)) {
 const siteDir = resolve(dirname(pageNodesPath));
 const exportDefinitionPath = join(siteDir, 'export-definition.json');
 const analyzerRulesPath = resolve(dirname(pageNodesPath), 'kontent-ai-analyzer-rules.json');
+const packageRoot = findPackageRoot(siteDir);
+const workspaceRequire = createRequire(join(packageRoot, 'package.json'));
+const { createManagementClient } = workspaceRequire('@kontent-ai/management-sdk');
+const dotenv = workspaceRequire('dotenv');
+const { parse } = workspaceRequire('node-html-parser');
+
+function findPackageRoot(startDir) {
+    let currentDir = startDir;
+
+    while (true) {
+        const packageJsonPath = join(currentDir, 'package.json');
+        if (existsSync(packageJsonPath)) {
+            return currentDir;
+        }
+
+        const parentDir = dirname(currentDir);
+        if (parentDir === currentDir) {
+            return process.cwd();
+        }
+
+        currentDir = parentDir;
+    }
+}
 
 let ignorePaths = [];
 let pathRemappings = [];
@@ -92,6 +113,7 @@ if (existsSync(analyzerRulesPath)) {
 
 console.log(`Loading page nodes from ${pageNodesPath}...`);
 const pageNodeDictionary = JSON.parse(readFileSync(pageNodesPath, 'utf8'));
+const normalizedPageNodeDictionary = buildNormalizedPageNodeDictionary(pageNodeDictionary);
 
 function normalizeWhitespace(value) {
     return String(value || '').replace(/\s+/g, ' ').trim();
@@ -131,13 +153,23 @@ function stripCmsPrefix(pathValue) {
         normalized = `/${normalized}`;
     }
 
+    const candidatePrefixes = new Set();
+
     let prefix = cmsLangCode === '/' ? '' : cmsLangCode;
     if (prefix && !prefix.startsWith('/')) {
         prefix = `/${prefix}`;
     }
+    if (prefix) {
+        candidatePrefixes.add(prefix);
+    }
 
-    if (prefix && normalized.startsWith(prefix)) {
-        normalized = normalized.slice(prefix.length) || '/';
+    candidatePrefixes.add('/master');
+
+    for (const candidatePrefix of candidatePrefixes) {
+        if (normalized === candidatePrefix || normalized.startsWith(`${candidatePrefix}/`)) {
+            normalized = normalized.slice(candidatePrefix.length) || '/';
+            break;
+        }
     }
 
     return normalized.endsWith('/') && normalized !== '/' ? normalized.slice(0, -1) : normalized;
@@ -203,7 +235,7 @@ function normalizedLevenshtein(a, b) {
     return maxLen === 0 ? 1 : 1 - dist / maxLen;
 }
 
-function hybridScore(slugA, slugB) {
+function getHybridScoreDetails(slugA, slugB) {
     const tokA = tokenizePath(slugA);
     const tokB = tokenizePath(slugB);
     const isShort = tokA.length <= 1 || tokB.length <= 1;
@@ -211,7 +243,19 @@ function hybridScore(slugA, slugB) {
     const lWeight = isShort ? 1 : 0.3;
     const jaccard = jaccardSimilarity(tokA, tokB);
     const lev = normalizedLevenshtein(slugA, slugB);
-    return jaccard * jWeight + lev * lWeight;
+    return {
+        score: jaccard * jWeight + lev * lWeight,
+        jaccard,
+        levenshtein: lev,
+        weights: {
+            jaccard: jWeight,
+            levenshtein: lWeight
+        }
+    };
+}
+
+function hybridScore(slugA, slugB) {
+    return getHybridScoreDetails(slugA, slugB).score;
 }
 
 function textSimilarity(left, right) {
@@ -277,6 +321,48 @@ function applyPathRemapping(urlPath) {
     return { urlPath, remappedFrom: null };
 }
 
+function getPrefixPriority(pathValue) {
+    const normalizedPath = safeUrlPath(pathValue || '');
+
+    let cmsPrefix = cmsLangCode === '/' ? '' : cmsLangCode;
+    if (cmsPrefix && !cmsPrefix.startsWith('/')) {
+        cmsPrefix = `/${cmsPrefix}`;
+    }
+
+    if (cmsPrefix && (normalizedPath === cmsPrefix || normalizedPath.startsWith(`${cmsPrefix}/`))) {
+        return 3;
+    }
+
+    if (normalizedPath === '/master' || normalizedPath.startsWith('/master/')) {
+        return 2;
+    }
+
+    return 1;
+}
+
+function buildNormalizedPageNodeDictionary(nodes) {
+    const index = new Map();
+
+    for (const [urlKey, node] of Object.entries(nodes)) {
+        const normalizedKey = normalizeComparablePath(urlKey);
+        if (!normalizedKey) {
+            continue;
+        }
+
+        if (!index.has(normalizedKey)) {
+            index.set(normalizedKey, []);
+        }
+
+        index.get(normalizedKey).push({ node, matchedPath: urlKey });
+    }
+
+    for (const candidates of index.values()) {
+        candidates.sort((left, right) => getPrefixPriority(right.matchedPath) - getPrefixPriority(left.matchedPath));
+    }
+
+    return index;
+}
+
 function computeBaseUrlPath(filePath) {
     let relativePath = relative(htmlDir, filePath).replace(/\\/g, '/');
     const escapedExt = extensionToStrip.replace(/\./g, '\\.');
@@ -316,6 +402,12 @@ function tryExactMatch(urlPath) {
         if (pageNodeDictionary[attemptedPath]) {
             return { node: pageNodeDictionary[attemptedPath], matchedPath: attemptedPath };
         }
+    }
+
+    const normalizedUrlPath = normalizeComparablePath(urlPath);
+    const normalizedCandidates = normalizedPageNodeDictionary.get(normalizedUrlPath);
+    if (normalizedCandidates?.length) {
+        return normalizedCandidates[0];
     }
 
     return null;
@@ -430,21 +522,30 @@ async function initializeSearchContext() {
     }
 
     const client = createManagementClient({ environmentId, apiKey });
+    const languagesResponse = await client.listLanguages().toAllPromise();
+    const languageById = new Map(
+        (languagesResponse.data.items || []).map(language => [language.id, {
+            id: language.id,
+            codename: language.codename || '',
+            name: language.name || ''
+        }])
+    );
     console.log(`Fetching page_node variants for search phase (${localLangCode}/${cmsLangCode})...`);
     const variantsResponse = await client.listLanguageVariantsOfContentType().byTypeCodename('page_node').toAllPromise();
 
     const matchesLanguage = variantLanguage => {
         if (!variantLanguage) return false;
+        const resolvedLanguage = languageById.get(variantLanguage.id) || variantLanguage;
         if (normalizeText(cmsLangCode) === 'master') {
-            return variantLanguage.id === DEFAULT_LANGUAGE_ID;
+            return resolvedLanguage.id === DEFAULT_LANGUAGE_ID;
         }
         const normalizedTargets = new Set([
             normalizeText(cmsLangCode),
             normalizeText(localLangCode),
             normalizeText(localeConfig.name || '')
         ]);
-        return normalizedTargets.has(normalizeText(variantLanguage.codename || ''))
-            || normalizedTargets.has(normalizeText(variantLanguage.name || ''));
+        return normalizedTargets.has(normalizeText(resolvedLanguage.codename || ''))
+            || normalizedTargets.has(normalizeText(resolvedLanguage.name || ''));
     };
 
     const pageNodes = variantsResponse.data.items
@@ -520,13 +621,27 @@ function buildMatchedEntry(nodeId, matchedPath, matchType, extra = {}) {
     return { nodeId, urlPath: matchedPath, matchType, ...extra };
 }
 
+function getResolutionBucket(matchType) {
+    if (matchType === 'fuzzy') {
+        return { container: 'review', key: 'fuzzy' };
+    }
+
+    if (matchType === 'search') {
+        return { container: 'review', key: 'search' };
+    }
+
+    return { container: 'matched', key: null };
+}
+
 function updateMatchTypeSummary(summary, matchType, delta) {
     if (matchType === 'exact') {
         summary.exactMatches += delta;
     } else if (matchType === 'renamed') {
         summary.renamedMatches += delta;
+    } else if (matchType === 'fuzzy') {
+        summary.fuzzyReviewCandidates += delta;
     } else if (matchType === 'search') {
-        summary.searchMatches += delta;
+        summary.searchReviewCandidates += delta;
     }
 }
 
@@ -573,13 +688,18 @@ function getConflictPriority(entry, resolution) {
 function tryRecordMatchedEntry(report, claimedDestinations, relativePath, entry) {
     const destinationKey = normalizeComparablePath(entry.urlPath);
     const resolution = pathConflictResolutionMap.get(destinationKey) || null;
+    const bucket = getResolutionBucket(entry.matchType);
     const existingClaim = claimedDestinations.get(destinationKey);
     if (existingClaim) {
         const existingPriority = getConflictPriority(existingClaim.entry, resolution);
         const incomingPriority = getConflictPriority(entry, resolution);
 
         if (incomingPriority > existingPriority) {
-            delete report.matched[existingClaim.file];
+            if (existingClaim.bucket.container === 'matched') {
+                delete report.matched[existingClaim.file];
+            } else {
+                delete report.review[existingClaim.bucket.key][existingClaim.file];
+            }
             report.blocked.push(buildBlockedEntry(existingClaim.file, existingClaim.entry, 'destination-conflict', {
                 file: relativePath,
                 entry
@@ -593,8 +713,13 @@ function tryRecordMatchedEntry(report, claimedDestinations, relativePath, entry)
         }
     }
 
-    report.matched[relativePath] = entry;
-    claimedDestinations.set(destinationKey, { file: relativePath, entry });
+    if (bucket.container === 'matched') {
+        report.matched[relativePath] = entry;
+    } else {
+        report.review[bucket.key][relativePath] = entry;
+    }
+
+    claimedDestinations.set(destinationKey, { file: relativePath, entry, bucket });
     return true;
 }
 
@@ -607,15 +732,18 @@ async function main() {
         generatedAt: new Date().toISOString(),
         totalScanned: htmlFiles.length,
         matched: {},
+        review: {
+            fuzzy: {},
+            search: {}
+        },
         blocked: [],
         unmatched: [],
-        fuzzyMatches: [],
         summary: {
             exactMatches: 0,
             renamedMatches: 0,
-            searchMatches: 0,
+            fuzzyReviewCandidates: 0,
+            searchReviewCandidates: 0,
             blockedConflicts: 0,
-            fuzzyCandidates: 0,
             unmatched: 0
         }
     };
@@ -661,13 +789,80 @@ async function main() {
 
     console.log(`Pass 1 complete. Exact: ${report.summary.exactMatches}, Renamed: ${report.summary.renamedMatches}, Remaining: ${unresolvedEntries.length}`);
 
-    const fuzzyQueue = [];
+    console.log(`Running fuzzy pass (threshold: ${fuzzyMatchThreshold})...`);
+    const parentIndex = buildParentIndex(pageNodeDictionary, cmsLangCode);
+    const searchQueue = [];
+
+    for (const entry of unresolvedEntries) {
+        const { relativePath, rawUrlPath, remappedFrom } = entry;
+        const parts = rawUrlPath.split('/').filter(Boolean);
+        if (parts.length === 0) {
+            searchQueue.push(entry);
+            continue;
+        }
+
+        const fileSlug = parts[parts.length - 1];
+        const fileParent = '/' + parts.slice(0, -1).join('/');
+        const candidates = parentIndex.get(fileParent) || [];
+        let best = null;
+        let bestDetails = null;
+
+        for (const candidate of candidates) {
+            const details = getHybridScoreDetails(fileSlug, candidate.slug);
+            if (!bestDetails || details.score > bestDetails.score) {
+                bestDetails = details;
+                best = candidate;
+            }
+        }
+
+        if (best && bestDetails && bestDetails.score >= fuzzyMatchThreshold) {
+            const normalizedNodePath = stripCmsPrefix(best.urlKey);
+            const fuzzyEntry = buildMatchedEntry(best.node.id, best.urlKey, 'fuzzy', {
+                fileUrlPath: rawUrlPath,
+                remappedFrom,
+                pathStatus: normalizedNodePath === rawUrlPath ? 'unchanged' : 'renamed',
+                matchedBy: [
+                    ...(bestDetails.weights.jaccard > 0 ? ['path-jaccard'] : []),
+                    ...(bestDetails.weights.levenshtein > 0 ? ['path-levenshtein'] : [])
+                ],
+                confidence: Math.round(bestDetails.score * 1000) / 1000,
+                evidence: [
+                    {
+                        source: 'path-jaccard',
+                        value: fileSlug,
+                        candidateValue: best.slug,
+                        score: Math.round(bestDetails.jaccard * 1000) / 1000,
+                        weight: bestDetails.weights.jaccard
+                    },
+                    {
+                        source: 'path-levenshtein',
+                        value: fileSlug,
+                        candidateValue: best.slug,
+                        score: Math.round(bestDetails.levenshtein * 1000) / 1000,
+                        weight: bestDetails.weights.levenshtein
+                    }
+                ]
+            });
+            if (tryRecordMatchedEntry(report, claimedDestinations, relativePath, fuzzyEntry)) {
+                updateMatchTypeSummary(report.summary, 'fuzzy', 1);
+            }
+            continue;
+        }
+
+        searchQueue.push(entry);
+    }
+
+    console.log(`Fuzzy phase complete. Review candidates: ${report.summary.fuzzyReviewCandidates}, Remaining: ${searchQueue.length}`);
+
     if (searchContext) {
-        console.log('Running search phase on unresolved pages...');
-        for (const entry of unresolvedEntries) {
+        console.log('Running content search phase on remaining pages...');
+        for (const entry of searchQueue) {
             const searchMatch = findSearchMatch(searchContext, entry.filePath);
             if (!searchMatch) {
-                fuzzyQueue.push(entry);
+                report.unmatched.push({
+                    file: entry.relativePath,
+                    fileUrlPath: entry.rawUrlPath
+                });
                 continue;
             }
 
@@ -676,6 +871,7 @@ async function main() {
                 fileUrlPath: entry.rawUrlPath,
                 remappedFrom: entry.remappedFrom,
                 pathStatus: normalizedNodePath === entry.rawUrlPath ? 'unchanged' : 'renamed',
+                searchMatchType: searchMatch.best.matchedBy.has('search') ? 'content-fuzzy' : 'content-exact',
                 matchedBy: [...searchMatch.best.matchedBy],
                 confidence: Math.round(Math.min(searchMatch.best.score / 3, 1) * 1000) / 1000,
                 evidence: searchMatch.best.evidence,
@@ -692,59 +888,24 @@ async function main() {
                 updateMatchTypeSummary(report.summary, 'search', 1);
             }
         }
-        console.log(`Search phase complete. Search matches: ${report.summary.searchMatches}, Remaining: ${fuzzyQueue.length}`);
+        console.log(`Search phase complete. Review candidates: ${report.summary.searchReviewCandidates}, Remaining unmatched: ${report.unmatched.length}`);
     } else {
-        fuzzyQueue.push(...unresolvedEntries);
-    }
-
-    console.log(`Running fuzzy pass (threshold: ${fuzzyMatchThreshold})...`);
-    const parentIndex = buildParentIndex(pageNodeDictionary, cmsLangCode);
-
-    for (const { relativePath, rawUrlPath } of fuzzyQueue) {
-        const parts = rawUrlPath.split('/').filter(Boolean);
-        if (parts.length === 0) {
-            report.unmatched.push({ fileUrlPath: rawUrlPath });
-            continue;
-        }
-
-        const fileSlug = parts[parts.length - 1];
-        const fileParent = '/' + parts.slice(0, -1).join('/');
-        const candidates = parentIndex.get(fileParent) || [];
-        let best = null;
-        let bestScore = -1;
-
-        for (const candidate of candidates) {
-            const score = hybridScore(fileSlug, candidate.slug);
-            if (score > bestScore) {
-                bestScore = score;
-                best = candidate;
-            }
-        }
-
-        if (best && bestScore >= fuzzyMatchThreshold) {
-            report.fuzzyMatches.push({
-                file: relativePath,
-                fileUrlPath: rawUrlPath,
-                candidateNodeId: best.node.id,
-                candidateNodeName: best.node.name,
-                candidateUrlPath: best.urlKey,
-                confidence: Math.round(bestScore * 1000) / 1000
+        for (const entry of searchQueue) {
+            report.unmatched.push({
+                file: entry.relativePath,
+                fileUrlPath: entry.rawUrlPath
             });
-            continue;
         }
-
-        report.unmatched.push({ fileUrlPath: rawUrlPath });
     }
 
-    report.summary.fuzzyCandidates = report.fuzzyMatches.length;
     report.summary.unmatched = report.unmatched.length;
 
     console.log(
         `Scan complete. Exact: ${report.summary.exactMatches}, ` +
         `Renamed: ${report.summary.renamedMatches}, ` +
-        `Search: ${report.summary.searchMatches}, ` +
+        `Fuzzy review: ${report.summary.fuzzyReviewCandidates}, ` +
+        `Search review: ${report.summary.searchReviewCandidates}, ` +
         `Blocked: ${report.summary.blockedConflicts}, ` +
-        `Fuzzy: ${report.summary.fuzzyCandidates}, ` +
         `Unmatched: ${report.summary.unmatched}`
     );
 

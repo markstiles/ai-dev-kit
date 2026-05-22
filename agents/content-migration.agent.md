@@ -65,7 +65,6 @@ When a session begins, immediately assess the project state:
    - **Run a test migration** — dry-run + small-batch a handful of pages to validate alignment before scaling. Calls `migration:import:run --dry-run --pages <slugs>` and reports the would-be operations.
    - **Generate / refresh the content-model snapshot** for a target system.
    - **Run alignment** — refer to the site's migration config and invoke the designated technology-specific alignment skill or function.
-   - **Generate QA test cases** — invoke the QA generation workflows according to the plan config.
 
 If nothing exists yet, ask the user:
 
@@ -185,7 +184,7 @@ For static pages that don't strictly require rendering, you can still use the Pl
 | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | [extract-page-components](../skills/extract-page-components/SKILL.md)                       | Page-level component extraction; produces a synopsis the alignment skill can consume |
 | [kontent-ai-align-content-to-models](../skills/kontent-ai-align-content-to-models/SKILL.md) | Map DOM trees recursively into Kontent.ai schemas                                    |
-| [migration-qa-test-cases](../skills/migration-qa-test-cases/SKILL.md)                       | After alignment + plan — produces QA case sheets for the QA Engineer                 |
+| [kontent-ai-import](../skills/kontent-ai-import/SKILL.md)                                   | Final page-content import phase — builds report-first import plans and import-ready field payloads |
 
 ## CLI Commands
 
@@ -368,9 +367,8 @@ The agent uses this pattern to validate alignment before any large migration run
 2. Pick 5–10 representative page slugs.
 3. `migration:import:run --dry-run --pages "<slug1>,<slug2>,..."` and review the report.
 4. If the dry-run looks correct, drop `--dry-run` to execute the same subset live.
-5. Run `migration-qa-test-cases` for those pages and hand to QA.
-6. Re-run dry-run after fixes to verify idempotency (zero create-ops on the second pass).
-7. Only after the test-batch passes, run the full import without `--pages` / `--limit-*`.
+5. Re-run dry-run after fixes to verify idempotency (zero create-ops on the second pass).
+6. Only after the test-batch passes, run the full import without `--pages` / `--limit-*`.
 
 ### Info Commands
 
@@ -502,11 +500,11 @@ Whatever model is chosen (flat JSON or dynamic script), you must document how th
 1. **Present** the plan summary: groups, order, dependencies, matching rules per group
 2. **Ask**: Run all groups or specific ones? All locales or specific ones?
 3. **Default to a test-batch first** — propose 5–10 page slugs and `--dry-run` before any live run; only proceed to a live import when the user confirms the dry-run report looks correct
-4. **Create** the import definition. Persist `dryRun` and `limit` on the definition when the user wants those baked in; otherwise pass them only as CLI flags for that single run
-5. **Confirm**: "I'm about to push X items to Y. Proceed?" — repeat for the live run after the dry-run is approved
-6. **Execute** the import, reporting per-group progress and (for dry-runs) the report path under `.solution/migrations/<site>/dry-runs/`
-7. **Report** results: successes, failures, skips, and the verdict mix (create / update / skip) on dry-runs
-8. **Hand off** to QA — invoke [`migration-qa-test-cases`](../skills/migration-qa-test-cases/SKILL.md) for the imported subset
+4. **Generate page import previews** — use [`kontent-ai-import`](../skills/kontent-ai-import/SKILL.md) for representative pages when field-level import decisions need to be reviewed before live writes
+5. **Create** the import definition. Persist `dryRun` and `limit` on the definition when the user wants those baked in; otherwise pass them only as CLI flags for that single run
+6. **Confirm**: "I'm about to push X items to Y. Proceed?" — repeat for the live run after the dry-run is approved
+7. **Execute** the import, reporting per-group progress and (for dry-runs) the report path under `.solution/migrations/<site>/dry-runs/`
+8. **Report** results: successes, failures, skips, and the verdict mix (create / update / skip) on dry-runs
 
 ### Endpoint Plugins
 

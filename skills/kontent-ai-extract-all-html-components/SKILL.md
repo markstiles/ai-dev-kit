@@ -77,4 +77,4 @@ Writes to `locales/<locale>/html-components.json`:
 - Run this **before** `kontent-ai-align-content-to-models` to know which components need rules written
 - The `components` array directly maps to the keys that should appear in `componentMappings` in `kontent-ai-analyzer-rules.json`
 - Any component in `components` that is absent from both `componentMappings` and `ignoreComponents` is an alignment gap
-- `kontent-ai-test-page-import` uses the per-page component list to validate selectors against live CMS data
+- `kontent-ai-import` uses the per-page component list to validate selectors and build import-ready field payloads against live CMS data

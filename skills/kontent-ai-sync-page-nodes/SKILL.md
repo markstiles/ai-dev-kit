@@ -1,6 +1,6 @@
 ---
 name: kontent-ai-sync-page-nodes
-description: Fetches all page_node item variants from Kontent.ai (handling full pagination), extracts each node's URL and ID, and writes a URL-keyed lookup dictionary to kontent-ai-page-nodes.json for use by file-to-node-lookup and test-page-import.
+description: Fetches all page_node item variants from Kontent.ai (handling full pagination), extracts each node's URL and ID, and writes a URL-keyed lookup dictionary to kontent-ai-page-nodes.json for use by file-to-node-lookup and kontent-ai-import.
 ---
 
 # Kontent.ai Sync Page Nodes
