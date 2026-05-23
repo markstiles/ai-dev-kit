@@ -44,25 +44,30 @@ The evaluation app now lives under `evaluations/` in this shared `.copilot` repo
 
 ## 4. How the Tracing System Works
 
-GitHub Copilot hook events run in separate Python processes. A single user session still needs one nested MLflow trace tree.
+GitHub Copilot hook events run in separate Python processes. Each conversational turn produces its own MLflow trace. All traces for a conversation share the same `mlflow.trace.session` tag so they appear grouped in the MLflow Sessions UI.
 
 The bridge uses this model:
 
-1. `sessionStart` either creates a root trace immediately when an explicit agent name is available, or writes a **pending** state file if the agent identity is still generic.
-2. Later events reuse the saved session metadata and create the root trace lazily when the agent identity becomes explicit.
-3. Child spans are attached by reconstructing the parent in `InMemoryTraceManager` and calling `start_detached_span(parent=...)`.
-4. `sessionEnd` is best-effort. If it arrives, the bridge records a summary child span and removes the state file.
-5. Stale state files are summarized during the next cleanup pass.
+1. `sessionStart` initialises session-level state (agent name, experiment, turn counter). **No trace is created yet.**
+2. `userPromptSubmit` finalises the previous turn's trace (if any), then starts a **new trace** for the current turn. The root span of the trace captures the user prompt.
+3. `preToolUse` adds tool child spans under the current turn's trace by reconstructing the parent in `InMemoryTraceManager` and calling `start_detached_span(parent=...)`.
+4. `stop` finalises the current turn's trace and removes the session state file.
+5. Stale state files are cleaned up during the next `sessionStart`.
 
 The practical trace shape is:
 
 ```text
-Trace (single trace_id)
-`-- Session: <session_id>
-    |-- userPromptSubmitted
-    |-- tool: file_search
-    |-- tool: list_dir
-    `-- session: sessionEnd
+Session: <session_id>  (MLflow session grouping)
+├── Trace: Turn 1  (trace_id_1)
+│   └── Turn 1: <prompt preview>
+│       ├── tool: file_search
+│       ├── tool: list_dir
+│       └── assistantResponse: …
+├── Trace: Turn 2  (trace_id_2)
+│   └── Turn 2: <prompt preview>
+│       ├── tool: read_file
+│       └── assistantResponse: …
+└── …
 ```
 
 ### Why reconstruction is required
@@ -75,9 +80,9 @@ Trace (single trace_id)
 - a real OTel `_Span`
 - `start_detached_span(parent=...)`
 
-### Root visibility strategy
+### Trace lifecycle
 
-The root trace is exported early so traces are visible even if the session never emits a reliable stop event. Final session state is recorded as a child summary span rather than by rewriting the root.
+Each turn trace is kept open (IN_PROGRESS) while tool calls and assistant messages accumulate. The trace is ended either when the next `userPromptSubmit` arrives (starting a new turn) or when the `stop` event fires.
 
 ## 5. Maintenance Rules for Skills and Agents
 
@@ -109,11 +114,9 @@ Span naming conventions:
 
 | Event | Span name | Span type |
 |---|---|---|
-| `sessionStart` | `Session: <session_id>` | `AGENT` |
-| `userPromptSubmitted` | `userPromptSubmitted` | `CHAT_MODEL` |
+| `userPromptSubmit` (root) | `Turn N: <prompt preview>` | `AGENT` |
 | `preToolUse` | `tool: <tool_name>` | `TOOL` |
-| `sessionEnd` | `session: sessionEnd` | `AGENT` |
-| stale cleanup | `session: staleCleanup` | `AGENT` |
+| assistant message | `assistantResponse: <preview>` | `CHAT_MODEL` |
 
 ## 7. How to Enable Tracing for Testing
 
@@ -223,22 +226,23 @@ Look at `hooks/scripts/.mlflow_state_<session_id>.json`.
 
 Key fields:
 
-- `trace_id`
-- `span_id`
-- `experiment_id`
+- `copilot_session_id`
 - `agent_name`
-- `pending_root`
-- `last_event`
-- `tracing_context`
+- `experiment_id`
+- `turn_count`
+- `all_assistant_message_ids` — session-level set of emitted message IDs
+- `current_turn.trace_id` — active turn trace
+- `current_turn.span_id` — root span of active turn
+- `current_turn.turn_number`
 
-If `pending_root` stays `true` after an explicit agent name is known, the agent-name propagation path is broken.
+If `current_turn` is `null`, no turn is active (waiting for the next `userPromptSubmit`).
 
 ## 9. Common Failure Modes
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | No traces at all | MLflow server down or active hook file not enabled | Start the server and rename `mlflow-tracker.json.disabled` to `mlflow-tracker.json` |
-| Session state exists but no trace | Pending state never received explicit agent identity | Verify agent-scoped `SessionStart` hook env and session replay |
+| Session state exists but no turn trace | `userPromptSubmit` has not fired yet or previous turn was already finalised | Wait for the next `userPromptSubmit` hook event |
 | `Parent span not found` | Child span code bypassed the reconstruction helpers | Use `reconstruct_parent_span()` or `safe_start_subagent_span()` |
 | End warnings about not-started spans | Reconstructed root was started or re-registered incorrectly | Reuse existing parent span and avoid starting reconstructed parents in child flows |
 | Wrong experiment name | Generic placeholder agent was used too early | Check pending-root flow and explicit `COPILOT_AGENT_NAME` propagation |

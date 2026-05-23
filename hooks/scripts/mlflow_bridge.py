@@ -1,15 +1,23 @@
 """
 MLflow Bridge for GitHub Copilot Agent Hooks.
 
-Creates a single trace per session with nested child spans across separate
-hook processes. Uses InMemoryTraceManager reconstruction to inject parent
-context into each new process so that start_detached_span() can create
-properly-parented child spans.
+Creates a separate trace per conversational turn, grouped into a single
+session via MLflow's ``mlflow.trace.session`` metadata.  Each
+``userPromptSubmit`` starts a new trace; tool calls and assistant responses
+are child spans within that trace.
 
 Architecture:
-    sessionStart  → creates and immediately exports a visible root span
-    child events  → reconstruct parent context and create nested child spans
-    sessionEnd    → best-effort summary child; stale sessions are summarized later
+    sessionStart     → initialises session-level state (no trace created)
+    userPromptSubmit → finalises previous turn trace (if any), starts new trace
+    preToolUse       → adds a tool child span under the current turn trace
+    stop             → finalises current turn trace, cleans up session state
+
+Trace shape (per turn):
+    Trace  (unique trace_id, tagged  mlflow.trace.session = <session_id>)
+    └── Turn N: <prompt preview>          SpanType.AGENT
+        ├── tool: file_search             SpanType.TOOL
+        ├── tool: list_dir                SpanType.TOOL
+        └── assistantResponse: …          SpanType.CHAT_MODEL
 """
 import sys
 import os
@@ -68,7 +76,7 @@ if EVALUATIONS_DIR not in sys.path:
     sys.path.insert(0, EVALUATIONS_DIR)
 import agent_config
 from tracing_app.config.mlflow_config import DEFAULT_TRACKING_URI
-from tracing_app.telemetry.context_manager import build_tracing_context, get_experiment_id_for_trace
+from tracing_app.telemetry.context_manager import get_experiment_id_for_trace
 
 SESSION_STATE_DIR = SCRIPT_DIR
 
@@ -83,16 +91,23 @@ def _state_path(copilot_session_id):
     return os.path.join(SESSION_STATE_DIR, f".mlflow_state_{safe_id}.json")
 
 
-def load_session(copilot_session_id, require_trace=True):
-    """Load session state for a specific Copilot session."""
+def load_session(copilot_session_id, require_turn=False):
+    """Load session state for a specific Copilot session.
+
+    Args:
+        copilot_session_id: The Copilot session identifier.
+        require_turn: If True, only return state when an active turn trace
+                      exists (has trace_id and span_id in current_turn).
+    """
     path = _state_path(copilot_session_id)
     if os.path.exists(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                if not require_trace:
+                if not require_turn:
                     return data
-                if data.get("trace_id") and data.get("span_id"):
+                turn = data.get("current_turn")
+                if turn and turn.get("trace_id") and turn.get("span_id"):
                     return data
         except Exception:
             pass
@@ -108,7 +123,7 @@ def save_session(data):
 
 def update_session(copilot_session_id, updates):
     """Patch an existing session state file with new metadata."""
-    current = load_session(copilot_session_id, require_trace=False)
+    current = load_session(copilot_session_id, require_turn=False)
     if not current:
         return
     current.update(updates)
@@ -122,50 +137,65 @@ def clear_session(copilot_session_id):
         os.remove(path)
 
 
-def _emit_summary_span(client, ctx, reason, payload):
-    """Attach a summary span under an existing root trace.
+# ---------------------------------------------------------------------------
+# Turn context helpers
+# ---------------------------------------------------------------------------
 
-    Uses start_detached_span so that the span is created in the hook process's
-    local OTel context and then flushed to the server via client.end_span().
-    This works because the root trace is kept open (IN_PROGRESS) in the
-    server's InMemoryTraceManager — _create_root_trace no longer calls
-    end_trace() prematurely — so each end_span() call accumulates into the
-    existing in-memory trace state rather than overwriting the artifact.
+def _get_turn_context(session_state):
+    """Build the context dict needed by reconstruct_parent from turn state."""
+    turn = session_state.get("current_turn")
+    if not turn or not turn.get("trace_id") or not turn.get("span_id"):
+        return None
+
+    turn_number = turn.get("turn_number", "?")
+    prompt_text = turn.get("prompt_text", "")
+    prompt_preview = (prompt_text or "")[:80]
+    if len(prompt_text or "") > 80:
+        prompt_preview += "..."
+    turn_name = f"Turn {turn_number}: {prompt_preview}" if prompt_preview else f"Turn {turn_number}"
+
+    return {
+        "trace_id": turn["trace_id"],
+        "span_id": turn["span_id"],
+        "experiment_id": session_state.get("experiment_id"),
+        "copilot_session_id": session_state.get("copilot_session_id"),
+        "agent_name": session_state.get("agent_name"),
+        "session_name": turn_name,
+        "start_time_ms": turn.get("start_time_ms"),
+        "inputs": {
+            "prompt": prompt_text,
+            "turn_number": turn_number,
+        },
+        "attributes": {
+            "copilot.turn_number": str(turn_number),
+            "copilot.prompt_length": str(len(prompt_text or "")),
+        },
+    }
+
+
+def _build_message_ctx(session_state):
+    """Build a mutable context dict for assistant message reconciliation.
+
+    Combines turn-level message tracking with session-level seen IDs.
+    After calling reconciliation helpers, copy the results back into the
+    session state via ``_apply_message_ctx``.
     """
-    parent_otel, _ = reconstruct_parent(_normalize_session_context(ctx), for_end=False)
-    event_time_ns = _timestamp_to_ns(payload.get("timestamp"))
-    child_otel = start_detached_span(
-        name=f"session: {reason}",
-        parent=parent_otel,
-        start_time_ns=event_time_ns,
-    )
-    if child_otel is None:
-        return False
+    turn = session_state.get("current_turn") or {}
+    return {
+        "trace_id": turn.get("trace_id"),
+        "assistant_message_ids": list(turn.get("assistant_message_ids") or []),
+        "assistant_message_pending_ids": list(turn.get("assistant_message_pending_ids") or []),
+        # Session-level set of all previously-seen messages (prevents re-emit)
+        "_session_seen_ids": set(session_state.get("all_assistant_message_ids") or []),
+    }
 
-    child_otel.set_attribute(SpanAttributeKey.SPAN_TYPE, SpanType.AGENT)
-    child_span_id = format(child_otel.context.span_id, "016x")
-    mgr = InMemoryTraceManager.get_instance()
-    child_live = mgr.get_span_from_id(ctx["trace_id"], child_span_id)
 
-    if child_live:
-        child_live.set_inputs(payload)
-        child_live.set_attribute("copilot.event", reason)
-        child_live.set_attribute("copilot.session_id", ctx.get("copilot_session_id", ""))
-        child_live.set_attribute("copilot.agent", ctx.get("agent_name", ""))
-        try:
-            client.end_span(
-                trace_id=ctx["trace_id"],
-                span_id=child_span_id,
-                outputs=payload,
-                status=SpanStatus(SpanStatusCode.OK),
-                end_time_ns=_end_time_ns(event_time_ns),
-            )
-        except Exception as e:
-            print(f"[mlflow_bridge] _emit_summary_span({reason}) failed: {e}", file=sys.stderr)
-            return False
-        return True
-
-    return False
+def _apply_message_ctx(session_state, msg_ctx):
+    """Write reconciled message tracking back into session state."""
+    turn = session_state.get("current_turn")
+    if turn:
+        turn["assistant_message_ids"] = msg_ctx.get("assistant_message_ids", [])
+        turn["assistant_message_pending_ids"] = msg_ctx.get("assistant_message_pending_ids", [])
 
 
 def _cleanup_stale_states(client, max_age_hours=24):
@@ -177,23 +207,21 @@ def _cleanup_stale_states(client, max_age_hours=24):
             if os.path.getmtime(f) < cutoff:
                 try:
                     with open(f, "r", encoding="utf-8") as handle:
-                        ctx = json.load(handle)
-                    stale_payload = {
-                        "status": "abandoned",
-                        "reason": "stale_session_state",
-                        "last_event": ctx.get("last_event", "sessionStart"),
-                        "last_seen_ms": ctx.get("last_seen_ms", ctx.get("start_time_ms")),
-                    }
-                    _emit_summary_span(client, ctx, "staleCleanup", stale_payload)
-                    # Close the trace so it isn't left open indefinitely.
-                    try:
-                        client.end_trace(
-                            trace_id=ctx.get("trace_id"),
-                            outputs=stale_payload,
-                            status=SpanStatusCode.OK,
-                        )
-                    except Exception:
-                        pass
+                        state = json.load(handle)
+                    # If there's an active turn, try to close its trace
+                    turn = state.get("current_turn")
+                    if turn and turn.get("trace_id"):
+                        turn_ctx = _get_turn_context(state)
+                        if turn_ctx:
+                            try:
+                                reconstruct_parent(turn_ctx, for_end=True)
+                                client.end_trace(
+                                    trace_id=turn["trace_id"],
+                                    outputs={"status": "abandoned", "reason": "stale_session_state"},
+                                    status=SpanStatusCode.OK,
+                                )
+                            except Exception:
+                                pass
                 except Exception:
                     pass
                 os.remove(f)
@@ -211,16 +239,13 @@ def reconstruct_parent(ctx, for_end=False):
     attached to the same trace from a fresh process.
 
     Args:
-        ctx: Session state dict from disk.
-        for_end: If True (sessionEnd), the OTel span is started and populated
-                 with stored session data so it can be properly ended and
-                 exported. If False (child events), the span exists only as
-                 an OTel context anchor — never started, never exported.
+        ctx: Context dict with trace_id, span_id, experiment_id keys.
+        for_end: If True, the OTel span is populated with start_time so it
+                 can be properly ended and exported. If False, the span
+                 exists only as an OTel context anchor.
 
     Returns:
-        (otel_span, live_span) tuple. otel_span is the OTel _Span for use as
-        parent in start_detached_span. live_span is the LiveSpan wrapper
-        (useful for setting inputs/attributes before ending).
+        (otel_span, live_span) tuple.
     """
     trace_id = ctx["trace_id"]
     span_id = ctx["span_id"]
@@ -253,8 +278,7 @@ def reconstruct_parent(ctx, for_end=False):
     tracer = _get_tracer(__name__)
     span_processor = tracer.span_processor
 
-    # Use stored session name or fallback
-    span_name = ctx.get("session_name", "session-root")
+    span_name = ctx.get("session_name", "turn-root")
 
     otel_span = OTelSpan(
         name=span_name,
@@ -264,29 +288,27 @@ def reconstruct_parent(ctx, for_end=False):
     )
 
     if for_end:
-        # Set _start_time directly instead of calling otel_span.start().
-        # otel_span.start() triggers span_processor.on_start() which calls
-        # _start_trace() → generate_trace_id_v3() → register_trace(), creating
-        # a NEW trace with a different ID and REPLACING the one we just
-        # registered above. This breaks end_trace() because the original trace
-        # ID is gone from InMemoryTraceManager. Setting _start_time directly
-        # gives _update_trace_info a valid nanosecond value without triggering
-        # the on_start() side effects.
         start_time_ns = ctx.get("start_time_ms", int(time.time() * 1000)) * 1_000_000
         otel_span._start_time = start_time_ns
 
     # Wrap in LiveSpan with correct span type
     live_span = LiveSpan(otel_span, trace_id, SpanType.AGENT)
 
-    # Apply stored session inputs so request_preview is populated
+    # Apply stored inputs
     stored_inputs = ctx.get("inputs")
     if stored_inputs:
         live_span.set_inputs(stored_inputs)
 
-    # Apply stored attributes
-    live_span.set_attribute("copilot.event", "sessionStart")
+    # Apply attributes
+    live_span.set_attribute("copilot.event", "turn")
     live_span.set_attribute("copilot.session_id", ctx.get("copilot_session_id", ""))
     live_span.set_attribute("copilot.agent", ctx.get("agent_name", ""))
+
+    # Apply turn-specific attributes (turn_number, prompt_length, etc.)
+    extra_attrs = ctx.get("attributes")
+    if extra_attrs:
+        for k, v in extra_attrs.items():
+            live_span.set_attribute(k, v)
 
     # Register in the singleton manager
     mgr = InMemoryTraceManager.get_instance()
@@ -296,41 +318,26 @@ def reconstruct_parent(ctx, for_end=False):
     return otel_span, live_span
 
 
-def _normalize_session_context(ctx):
-    """Backfill tracing_context for older state files and keep one payload shape."""
-    normalized = dict(ctx)
-    tracing_context = normalized.get("tracing_context")
-    if isinstance(tracing_context, dict):
-        normalized.update({
-            "trace_id": tracing_context.get("trace_id", normalized.get("trace_id")),
-            "span_id": tracing_context.get("parent_span_id", normalized.get("span_id")),
-            "experiment_id": tracing_context.get("experiment_id", normalized.get("experiment_id")),
-        })
-        return normalized
+# ---------------------------------------------------------------------------
+# Session and turn lifecycle
+# ---------------------------------------------------------------------------
 
-    normalized["tracing_context"] = build_tracing_context(
-        trace_id=normalized["trace_id"],
-        parent_span_id=normalized["span_id"],
-        experiment_id=normalized.get("experiment_id"),
-        session_id=normalized.get("copilot_session_id"),
-        agent_name=normalized.get("agent_name"),
-        definition_source="hook_bridge",
-    )
-    return normalized
-
-
-def _session_state_payload(copilot_session_id, agent_name, base_inputs, start_time_ms):
-    return {
+def _init_session_state(copilot_session_id, agent_name, base_inputs, start_time_ms):
+    """Create session-level state without starting any trace."""
+    state = {
         "copilot_session_id": copilot_session_id,
-        "session_name": f"Session: {copilot_session_id}",
         "agent_name": agent_name,
         "inputs": base_inputs,
-        "start_time_ms": start_time_ms,
-        "assistant_message_ids": [],
-        "assistant_message_pending_ids": [],
+        "session_start_time_ms": start_time_ms,
+        "experiment_id": None,
+        "turn_count": 0,
+        "all_assistant_message_ids": [],
+        "current_turn": None,
         "last_event": "sessionStart",
         "last_seen_ms": int(time.time() * 1000),
     }
+    save_session(state)
+    return state
 
 
 def _set_trace_session_tags(client, trace_id, copilot_session_id, agent_name):
@@ -351,34 +358,45 @@ def _set_trace_session_tags(client, trace_id, copilot_session_id, agent_name):
             print(f"[mlflow_bridge] set_trace_tag {key} failed: {e}", file=sys.stderr)
 
 
-def _create_root_trace(client, copilot_session_id, agent_name, base_inputs, start_time_ms):
-    session_name = f"Session: {copilot_session_id}"
+def _create_turn_trace(client, session_state, turn_number, prompt_text, hook_payload):
+    """Create a new trace representing a single conversational turn."""
+    copilot_session_id = session_state["copilot_session_id"]
+    agent_name = session_state["agent_name"]
+    start_time_ms = int(time.time() * 1000)
+
+    prompt_preview = (prompt_text or "")[:80]
+    if len(prompt_text or "") > 80:
+        prompt_preview += "..."
+    turn_name = f"Turn {turn_number}: {prompt_preview}" if prompt_preview else f"Turn {turn_number}"
 
     root = client.start_trace(
-        name=session_name,
+        name=turn_name,
         span_type=SpanType.AGENT,
-        inputs=base_inputs,
+        inputs={
+            "prompt": prompt_text or "",
+            "turn_number": turn_number,
+            **{k: v for k, v in hook_payload.items() if k != "prompt"},
+        },
         attributes={
-            "copilot.event": "sessionStart",
+            "copilot.event": "userPromptSubmit",
             "copilot.session_id": copilot_session_id,
             "copilot.agent": agent_name,
-            "copilot.model": base_inputs.get("model", ""),
-            "copilot.source": base_inputs.get("source", ""),
+            "copilot.turn_number": str(turn_number),
+            "copilot.model": hook_payload.get("model", session_state.get("inputs", {}).get("model", "")),
+            "copilot.prompt_length": str(len(prompt_text or "")),
         },
         tags={
             "mlflow.trace.session": copilot_session_id,
             "mlflow.trace.user": agent_name,
             "copilot.session_id": copilot_session_id,
             "copilot.agent": agent_name,
+            "copilot.turn_number": str(turn_number),
         },
     )
 
     experiment_id = get_experiment_id_for_trace(root.trace_id)
 
-    # Optimistically set session metadata in InMemoryTraceManager.
-    # This works for same-process trace endings. For cross-process hook
-    # endings (stop event), the stop handler re-sets this after on_start
-    # refreshes the TraceInfo.
+    # Set session metadata for MLflow Sessions UI
     try:
         mgr = InMemoryTraceManager.get_instance()
         with mgr.get_trace(root.trace_id) as trace:
@@ -390,64 +408,108 @@ def _create_root_trace(client, copilot_session_id, agent_name, base_inputs, star
 
     _set_trace_session_tags(client, root.trace_id, copilot_session_id, agent_name)
 
-    # Do NOT call end_trace() here. Keeping the trace open (IN_PROGRESS) in the
-    # server's InMemoryTraceManager is essential so that child spans added by
-    # subsequent hook processes (userPromptSubmit, preToolUse, stop) are appended
-    # to the same trace instead of overwriting it. end_trace() is called by the
-    # stop-event handler once the session is fully complete.
+    # Update session state with new turn
+    if not session_state.get("experiment_id"):
+        session_state["experiment_id"] = experiment_id
 
-    state = _session_state_payload(copilot_session_id, agent_name, base_inputs, start_time_ms)
-    state.update(
-        {
-            "trace_id": root.trace_id,
-            "span_id": root.span_id,
-            "experiment_id": experiment_id,
-            "pending_root": False,
-            "tracing_context": build_tracing_context(
-                trace_id=root.trace_id,
-                parent_span_id=root.span_id,
-                experiment_id=experiment_id,
-                session_id=copilot_session_id,
-                agent_name=agent_name,
-                definition_source="hook_bridge",
-            ),
-        }
+    turn = {
+        "trace_id": root.trace_id,
+        "span_id": root.span_id,
+        "turn_number": turn_number,
+        "start_time_ms": start_time_ms,
+        "prompt_text": prompt_text or "",
+        "assistant_message_ids": [],
+        "assistant_message_pending_ids": [],
+    }
+    session_state["current_turn"] = turn
+    session_state["turn_count"] = turn_number
+    session_state["last_event"] = "userPromptSubmit"
+    session_state["last_seen_ms"] = int(time.time() * 1000)
+    save_session(session_state)
+
+    return session_state
+
+
+def _finalize_current_turn(client, session_state, hook_payload=None, is_session_end=False):
+    """End the current turn's trace and clear turn-level state."""
+    turn = session_state.get("current_turn")
+    if not turn or not turn.get("trace_id") or not turn.get("span_id"):
+        return
+
+    turn_ctx = _get_turn_context(session_state)
+    if not turn_ctx:
+        return
+
+    # Reconcile assistant messages
+    msg_ctx = _build_message_ctx(session_state)
+    _reconcile_assistant_message_state(client, msg_ctx, timeout_seconds=1.0)
+    _apply_message_ctx(session_state, msg_ctx)
+
+    # Reconstruct parent for ending + emitting assistant messages
+    parent_otel, _ = reconstruct_parent(turn_ctx, for_end=True)
+
+    # Set session metadata after reconstruction (on_start refreshes TraceInfo)
+    mgr = InMemoryTraceManager.get_instance()
+    copilot_session_id = session_state.get("copilot_session_id", "")
+    agent_name = session_state.get("agent_name", "")
+    with mgr.get_trace(turn["trace_id"]) as trace:
+        if trace:
+            trace.info.trace_metadata["mlflow.trace.session"] = copilot_session_id
+            trace.info.trace_metadata["mlflow.trace.user"] = agent_name
+
+    _set_trace_session_tags(client, turn["trace_id"], copilot_session_id, agent_name)
+
+    # Emit any remaining assistant messages
+    transcript_path = (
+        (hook_payload or {}).get("transcript_path")
+        or _get_nested(session_state, "inputs", "transcript_path")
     )
-    save_session(state)
-    return state
-
-
-def _save_pending_session(copilot_session_id, agent_name, base_inputs, start_time_ms):
-    state = _session_state_payload(copilot_session_id, agent_name, base_inputs, start_time_ms)
-    state.update(
-        {
-            "trace_id": None,
-            "span_id": None,
-            "experiment_id": None,
-            "pending_root": True,
-            "tracing_context": {},
-        }
+    # Rebuild msg_ctx for unseen check (freshest data)
+    msg_ctx = _build_message_ctx(session_state)
+    all_msgs, unseen_msgs = _get_unseen_assistant_messages(
+        msg_ctx, transcript_path,
     )
-    save_session(state)
-    return state
+    emitted_ids = _emit_assistant_message_spans(
+        client,
+        msg_ctx,
+        unseen_msgs,
+        start_index=(len(all_msgs) - len(unseen_msgs)) + 1,
+        total_messages=len(all_msgs),
+        parent_otel=parent_otel,
+    )
 
+    # Merge emitted IDs into session-level tracking
+    all_seen = set(session_state.get("all_assistant_message_ids", []))
+    all_seen.update(turn.get("assistant_message_ids", []))
+    all_seen.update(emitted_ids)
+    session_state["all_assistant_message_ids"] = list(all_seen)
 
-def _ensure_session_root(client, copilot_session_id, agent_name, hook_payload):
-    existing_ctx = load_session(copilot_session_id, require_trace=False)
-    if existing_ctx and existing_ctx.get("trace_id") and existing_ctx.get("span_id"):
-        return _normalize_session_context(existing_ctx)
+    # End the turn trace
+    end_time_ns = _timestamp_to_ns((hook_payload or {}).get("timestamp"))
+    outputs = {
+        "turn_number": turn.get("turn_number"),
+        "assistant_message_count": len(all_msgs),
+    }
+    if is_session_end:
+        outputs["session_ended"] = True
 
-    base_inputs = dict(hook_payload)
-    start_time_ms = int(time.time() * 1000)
-    if existing_ctx:
-        base_inputs = dict(existing_ctx.get("inputs") or base_inputs)
-        start_time_ms = existing_ctx.get("start_time_ms", start_time_ms)
+    try:
+        client.end_trace(
+            trace_id=turn["trace_id"],
+            outputs=outputs,
+            status=SpanStatusCode.OK,
+            end_time_ns=_end_time_ns(end_time_ns) if end_time_ns else None,
+        )
+    except Exception as e:
+        print(f"[mlflow_bridge] end_trace for turn {turn.get('turn_number')} failed: {e}", file=sys.stderr)
 
-    return _create_root_trace(client, copilot_session_id, agent_name, base_inputs, start_time_ms)
+    # Clear turn from session state
+    session_state["current_turn"] = None
+    save_session(session_state)
 
 
 # ---------------------------------------------------------------------------
-# Main
+# Argument parsing and utilities
 # ---------------------------------------------------------------------------
 
 def get_arguments():
@@ -623,6 +685,9 @@ def _get_unseen_assistant_messages(ctx, transcript_path, wait_for_new=False, tim
     assistant_messages = _extract_assistant_messages(transcript_path)
     seen_message_ids = set(ctx.get("assistant_message_ids") or [])
     seen_message_ids.update(ctx.get("assistant_message_pending_ids") or [])
+    # Include session-level seen IDs to prevent re-emitting messages from
+    # previous turns when the transcript file spans the whole session.
+    seen_message_ids.update(ctx.get("_session_seen_ids") or set())
 
     def select_unseen(messages):
         unseen = []
@@ -651,8 +716,14 @@ def _emit_assistant_message_spans(client, ctx, assistant_messages, start_index=1
     if not assistant_messages:
         return []
 
+    trace_id = ctx.get("trace_id")
+    if not trace_id:
+        return []
+
     if parent_otel is None:
-        parent_otel, _ = reconstruct_parent(_normalize_session_context(ctx), for_end=False)
+        turn_ctx = ctx  # caller must have set up a valid context
+        parent_otel, _ = reconstruct_parent(turn_ctx, for_end=False)
+
     emitted_message_ids = []
     if total_messages is None:
         total_messages = start_index + len(assistant_messages) - 1
@@ -682,7 +753,7 @@ def _emit_assistant_message_spans(client, ctx, assistant_messages, start_index=1
         child_span_id = format(child_otel.context.span_id, "016x")
 
         mgr = InMemoryTraceManager.get_instance()
-        child_live = mgr.get_span_from_id(ctx["trace_id"], child_span_id)
+        child_live = mgr.get_span_from_id(trace_id, child_span_id)
         if not child_live:
             continue
 
@@ -709,7 +780,7 @@ def _emit_assistant_message_spans(client, ctx, assistant_messages, start_index=1
 
         try:
             client.end_span(
-                trace_id=ctx["trace_id"],
+                trace_id=trace_id,
                 span_id=child_span_id,
                 outputs=outputs,
                 status=SpanStatus(SpanStatusCode.OK),
@@ -759,7 +830,7 @@ def resolve_agent_name(hook_payload, copilot_session_id):
     if env_agent_name and not _is_placeholder_agent_name(env_agent_name):
         return env_agent_name
 
-    ctx = load_session(copilot_session_id, require_trace=False)
+    ctx = load_session(copilot_session_id, require_turn=False)
     if ctx:
         state_agent_name = ctx.get("agent_name")
         if state_agent_name and not _is_placeholder_agent_name(state_agent_name):
@@ -767,6 +838,10 @@ def resolve_agent_name(hook_payload, copilot_session_id):
 
     return env_agent_name or "GenericAgent"
 
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
 
 def main():
     args = get_arguments()
@@ -782,251 +857,171 @@ def main():
     agent_name = resolve_agent_name(hook_payload, copilot_session_id)
     explicit_agent_name = not _is_placeholder_agent_name(agent_name)
 
-    if args.event == "sessionStart" and not explicit_agent_name:
+    if normalized_event == "sessionStart" and not explicit_agent_name:
+        # sessionStart with a generic agent: only set the URI; no experiment yet.
         mlflow.set_tracking_uri(DEFAULT_TRACKING_URI)
     else:
+        # All other events (or sessionStart with an explicit agent):
+        # initialise tracking so traces land in the correct experiment.
         agent_config.initialize_agent_tracking(agent_name)
     client = MlflowClient()
 
     # ------------------------------------------------------------------
-    # sessionStart - create and export the root trace immediately
+    # sessionStart — initialise session-level state, no trace yet
     # ------------------------------------------------------------------
     if normalized_event == "sessionStart":
-        # Clean up stale state files from previous sessions.
-        # This adds a best-effort summary span for sessions that never emitted
-        # sessionEnd, then removes their local state file.
         _cleanup_stale_states(client)
 
-        existing_ctx = load_session(copilot_session_id, require_trace=False)
-        if existing_ctx and existing_ctx.get("trace_id") and existing_ctx.get("span_id"):
-            update_session(
-                copilot_session_id,
-                {
-                    "agent_name": agent_name,
-                    "last_event": "sessionStart",
-                    "last_seen_ms": int(time.time() * 1000),
-                },
-            )
+        existing = load_session(copilot_session_id, require_turn=False)
+        if existing:
+            # Session already initialised (e.g. duplicate hook fire).
+            # Just update the agent name if we now have a better one.
+            updates = {"last_event": "sessionStart", "last_seen_ms": int(time.time() * 1000)}
+            if explicit_agent_name:
+                updates["agent_name"] = agent_name
+            update_session(copilot_session_id, updates)
             return
 
-        if explicit_agent_name:
-            _ensure_session_root(client, copilot_session_id, agent_name, hook_payload)
-        else:
-            _save_pending_session(
+        _init_session_state(
+            copilot_session_id,
+            agent_name,
+            hook_payload,
+            int(time.time() * 1000),
+        )
+
+    # ------------------------------------------------------------------
+    # userPromptSubmit — finalise previous turn, start new turn trace
+    # ------------------------------------------------------------------
+    elif normalized_event == "userPromptSubmit":
+        session_state = load_session(copilot_session_id, require_turn=False)
+        if not session_state:
+            # No sessionStart arrived; bootstrap session state now.
+            session_state = _init_session_state(
                 copilot_session_id,
                 agent_name,
                 hook_payload,
                 int(time.time() * 1000),
             )
 
+        # Update agent name if we now have a better one
+        if explicit_agent_name:
+            session_state["agent_name"] = agent_name
+            agent_name = session_state["agent_name"]
+            agent_config.initialize_agent_tracking(agent_name)
+            client = MlflowClient()
+
+        # Finalise the previous turn's trace (if any)
+        if session_state.get("current_turn") and session_state["current_turn"].get("trace_id"):
+            _finalize_current_turn(client, session_state, hook_payload)
+
+        # Start a new turn trace
+        turn_number = (session_state.get("turn_count") or 0) + 1
+        prompt_text = hook_payload.get("prompt", "")
+        _create_turn_trace(client, session_state, turn_number, prompt_text, hook_payload)
+
     # ------------------------------------------------------------------
-    # Child events - create nested spans under the root trace
+    # preToolUse — add tool span under the current turn trace
     # ------------------------------------------------------------------
-    elif normalized_event in ("userPromptSubmit", "preToolUse"):
-        ctx = load_session(copilot_session_id, require_trace=False)
-        if not ctx:
-            ctx = _ensure_session_root(client, copilot_session_id, agent_name, hook_payload)
-        elif not ctx.get("trace_id") or not ctx.get("span_id"):
-            ctx = _ensure_session_root(client, copilot_session_id, agent_name, hook_payload)
-        else:
-            ctx = _normalize_session_context(ctx)
+    elif normalized_event == "preToolUse":
+        session_state = load_session(copilot_session_id, require_turn=False)
+        if not session_state:
+            # No session state at all; nothing to attach to.
+            return
 
-        _reconcile_assistant_message_state(client, ctx)
+        turn = session_state.get("current_turn")
+        if not turn or not turn.get("trace_id") or not turn.get("span_id"):
+            # No active turn trace; skip this tool span.
+            return
 
-        # Reconstruct parent OTel context ONCE for this process. Calling
-        # reconstruct_parent() multiple times replaces the trace entry in
-        # InMemoryTraceManager (via register_trace), wiping any spans
-        # registered by earlier calls in this process.
-        parent_otel, _ = reconstruct_parent(ctx, for_end=False)
+        turn_ctx = _get_turn_context(session_state)
+        msg_ctx = _build_message_ctx(session_state)
+        _reconcile_assistant_message_state(client, msg_ctx)
+        _apply_message_ctx(session_state, msg_ctx)
 
+        # Reconstruct parent OTel context ONCE for this process.
+        parent_otel, _ = reconstruct_parent(turn_ctx, for_end=False)
+
+        # Emit any unseen assistant messages before the tool span
         transcript_path = (
             hook_payload.get("transcript_path")
-            or _get_nested(ctx, "inputs", "transcript_path")
+            or _get_nested(session_state, "inputs", "transcript_path")
         )
+        msg_ctx = _build_message_ctx(session_state)
         all_assistant_messages, unseen_assistant_messages = _get_unseen_assistant_messages(
-            ctx,
+            msg_ctx,
             transcript_path,
-            wait_for_new=(normalized_event == "preToolUse"),
+            wait_for_new=True,
         )
-        emitted_assistant_message_ids = _emit_assistant_message_spans(
+        emitted_ids = _emit_assistant_message_spans(
             client,
-            ctx,
+            {**msg_ctx, "trace_id": turn["trace_id"], "copilot_session_id": copilot_session_id, "agent_name": agent_name},
             unseen_assistant_messages,
             start_index=(len(all_assistant_messages) - len(unseen_assistant_messages)) + 1,
             total_messages=len(all_assistant_messages),
             parent_otel=parent_otel,
         )
-        if emitted_assistant_message_ids:
-            ctx["assistant_message_pending_ids"] = (ctx.get("assistant_message_pending_ids") or []) + emitted_assistant_message_ids
-            _reconcile_assistant_message_state(client, ctx)
+        if emitted_ids:
+            pending = list(turn.get("assistant_message_pending_ids") or [])
+            pending.extend(emitted_ids)
+            turn["assistant_message_pending_ids"] = pending
+            msg_ctx["assistant_message_pending_ids"] = pending
+            _reconcile_assistant_message_state(client, msg_ctx)
+            _apply_message_ctx(session_state, msg_ctx)
 
-        # Determine span type and build outputs
+        # Create the tool child span
         hook_event_time_ns = _timestamp_to_ns(hook_payload.get("timestamp"))
-        if normalized_event == "preToolUse":
-            tool_name = hook_payload.get("tool_name", "unknown")
-            span_type = SpanType.TOOL
-            span_name = f"tool: {tool_name}"
-            outputs = {"tool_name": tool_name}
-            extra_attrs = {"copilot.tool_name": tool_name}
-        else:
-            span_type = SpanType.CHAT_MODEL
-            prompt_text = hook_payload.get("prompt", "")
-            span_name = "userPromptSubmit"
-            outputs = {"prompt_length": len(prompt_text)}
-            extra_attrs = {"copilot.prompt_length": str(len(prompt_text))}
-
+        tool_name = hook_payload.get("tool_name", "unknown")
         child_otel = start_detached_span(
-            name=span_name,
+            name=f"tool: {tool_name}",
             parent=parent_otel,
             start_time_ns=hook_event_time_ns,
         )
 
         if child_otel is None:
-            print(f"[mlflow_bridge] Failed to create span for {normalized_event}.", file=sys.stderr)
-            return
-
-        child_otel.set_attribute(SpanAttributeKey.SPAN_TYPE, span_type)
-        child_span_id = format(child_otel.context.span_id, "016x")
-
-        mgr = InMemoryTraceManager.get_instance()
-        child_live = mgr.get_span_from_id(ctx["trace_id"], child_span_id)
-
-        if child_live:
-            child_live.set_inputs(hook_payload)
-            child_live.set_attribute("copilot.event", normalized_event)
-            child_live.set_attribute("copilot.session_id", copilot_session_id)
-            child_live.set_attribute("copilot.agent", agent_name)
-
-            for k, v in extra_attrs.items():
-                child_live.set_attribute(k, v)
-
-            client.end_span(
-                trace_id=ctx["trace_id"],
-                span_id=child_span_id,
-                outputs=outputs,
-                status=SpanStatus(SpanStatusCode.OK),
-                end_time_ns=_end_time_ns(hook_event_time_ns),
-            )
-
-        update_session(
-            copilot_session_id,
-            {
-                "assistant_message_ids": ctx.get("assistant_message_ids", []),
-                "assistant_message_pending_ids": ctx.get("assistant_message_pending_ids", []),
-                "last_event": normalized_event,
-                "last_seen_ms": int(time.time() * 1000),
-            },
-        )
-
-    # ------------------------------------------------------------------
-    # sessionEnd - add a final summary span and close the trace
-    # ------------------------------------------------------------------
-    elif normalized_event == "stop":
-        ctx = load_session(copilot_session_id, require_trace=False)
-        if not ctx:
-            print("[mlflow_bridge] Skipping stop: no session state.", file=sys.stderr)
-            return
-        if not ctx.get("trace_id") or not ctx.get("span_id"):
-            clear_session(copilot_session_id)
-            return
-        ctx = _normalize_session_context(ctx)
-
-        _reconcile_assistant_message_state(client, ctx, timeout_seconds=1.5)
-
-        # Reconstruct root span with for_end=True so otel_span.start() is called.
-        # This gives the span a valid start_time, which is required by
-        # _update_trace_info (start_time // 1_000_000). Without it, on_end raises
-        # a TypeError and the trace silently stays IN_PROGRESS forever.
-        # on_start also fires here and refreshes the TraceInfo in InMemoryTraceManager.
-        #
-        # IMPORTANT: Call reconstruct_parent() exactly ONCE for the entire stop
-        # handler. register_trace() replaces the trace in InMemoryTraceManager,
-        # wiping any spans registered by prior calls in this process.
-        parent_otel, _ = reconstruct_parent(ctx, for_end=True)
-
-        # Set session metadata NOW, after on_start has overwritten the TraceInfo.
-        # This is what makes the trace appear in MLflow's Sessions tab.
-        mgr = InMemoryTraceManager.get_instance()
-        with mgr.get_trace(ctx["trace_id"]) as trace:
-            if trace:
-                trace.info.trace_metadata["mlflow.trace.session"] = copilot_session_id
-                trace.info.trace_metadata["mlflow.trace.user"] = ctx.get("agent_name", "")
-
-        _set_trace_session_tags(client, ctx["trace_id"], copilot_session_id, ctx.get("agent_name", ""))
-
-        transcript_path = (
-            hook_payload.get("transcript_path")
-            or _get_nested(ctx, "inputs", "transcript_path")
-        )
-        assistant_messages, unseen_assistant_messages = _get_unseen_assistant_messages(ctx, transcript_path)
-        emitted_assistant_message_ids = _emit_assistant_message_spans(
-            client,
-            ctx,
-            unseen_assistant_messages,
-            start_index=(len(assistant_messages) - len(unseen_assistant_messages)) + 1,
-            total_messages=len(assistant_messages),
-            parent_otel=parent_otel,
-        )
-        if emitted_assistant_message_ids:
-            ctx["assistant_message_pending_ids"] = (ctx.get("assistant_message_pending_ids") or []) + emitted_assistant_message_ids
-            _reconcile_assistant_message_state(client, ctx, timeout_seconds=1.5)
-        emitted_assistant_messages = len(emitted_assistant_message_ids)
-
-        # Create and end the sessionEnd child span.
-        stop_event_time_ns = _timestamp_to_ns(hook_payload.get("timestamp"))
-        child_otel = start_detached_span(
-            name="session: sessionEnd",
-            parent=parent_otel,
-            start_time_ns=stop_event_time_ns,
-        )
-        if child_otel is not None:
+            print(f"[mlflow_bridge] Failed to create span for preToolUse.", file=sys.stderr)
+        else:
+            child_otel.set_attribute(SpanAttributeKey.SPAN_TYPE, SpanType.TOOL)
             child_span_id = format(child_otel.context.span_id, "016x")
-            child_live = mgr.get_span_from_id(ctx["trace_id"], child_span_id)
+
+            mgr = InMemoryTraceManager.get_instance()
+            child_live = mgr.get_span_from_id(turn["trace_id"], child_span_id)
+
             if child_live:
-                child_live.set_inputs(
-                    {
-                        "status": "session_ended",
-                        "assistant_message_count": len(assistant_messages),
-                        "assistant_message_spans_emitted": emitted_assistant_messages,
-                        **hook_payload,
-                    }
-                )
-                child_live.set_attribute("copilot.event", "sessionEnd")
+                child_live.set_inputs(hook_payload)
+                child_live.set_attribute("copilot.event", "preToolUse")
                 child_live.set_attribute("copilot.session_id", copilot_session_id)
                 child_live.set_attribute("copilot.agent", agent_name)
-                try:
-                    client.end_span(
-                        trace_id=ctx["trace_id"],
-                        span_id=child_span_id,
-                        outputs={
-                            "status": "session_ended",
-                            "assistant_message_count": len(assistant_messages),
-                            "assistant_message_spans_emitted": emitted_assistant_messages,
-                        },
-                        status=SpanStatus(SpanStatusCode.OK),
-                        end_time_ns=_end_time_ns(stop_event_time_ns),
-                    )
-                except Exception as e:
-                    print(f"[mlflow_bridge] end_span sessionEnd failed: {e}", file=sys.stderr)
+                child_live.set_attribute("copilot.tool_name", tool_name)
 
-        # End the root trace. The root span is now started (for_end=True above),
-        # so on_end fires correctly, _update_trace_info succeeds, and the full
-        # trace (including mlflow.trace.session metadata) is exported to the backend.
-        try:
-            client.end_trace(
-                trace_id=ctx["trace_id"],
-                outputs={
-                    "status": "session_ended",
-                    "assistant_message_count": len(assistant_messages),
-                    "assistant_message_spans_emitted": emitted_assistant_messages,
-                },
-                status=SpanStatusCode.OK,
-                end_time_ns=_end_time_ns(stop_event_time_ns),
-            )
-        except Exception as e:
-            print(f"[mlflow_bridge] end_trace on stop failed: {e}", file=sys.stderr)
+                client.end_span(
+                    trace_id=turn["trace_id"],
+                    span_id=child_span_id,
+                    outputs={"tool_name": tool_name},
+                    status=SpanStatus(SpanStatusCode.OK),
+                    end_time_ns=_end_time_ns(hook_event_time_ns),
+                )
 
-        clear_session(copilot_session_id)
+        # Persist updated message tracking
+        session_state["last_event"] = "preToolUse"
+        session_state["last_seen_ms"] = int(time.time() * 1000)
+        save_session(session_state)
+
+    # ------------------------------------------------------------------
+    # stop — finalise current turn trace, clean up session state
+    # ------------------------------------------------------------------
+    elif normalized_event == "stop":
+        session_state = load_session(copilot_session_id, require_turn=False)
+        if not session_state:
+            return
+
+        turn = session_state.get("current_turn")
+        if not turn or not turn.get("trace_id"):
+            # No active turn; nothing to finalize.
+            # Keep session state so the next userPromptSubmit can
+            # continue the same session with the correct turn_count.
+            return
+
+        _finalize_current_turn(client, session_state, hook_payload, is_session_end=True)
 
 
 if __name__ == "__main__":
