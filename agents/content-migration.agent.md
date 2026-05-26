@@ -221,6 +221,7 @@ For static pages that don't strictly require rendering, you can still use the Pl
 | [kontent-ai-migration-tracker-link-checker](../skills/kontent-ai-migration-tracker-link-checker/SKILL.md) | Import pipeline file-page-mapper audit step for renamed and net-new pages |
 | [kontent-ai-global-elements-import](../skills/kontent-ai-global-elements-import/SKILL.md)   | Import pipeline importer step for header/footer and shared global content            |
 | [kontent-ai-import](../skills/kontent-ai-import/SKILL.md)                                   | Final page-content import phase — builds report-first import plans and import-ready field payloads |
+| [kontent-ai-import-rollback](../skills/kontent-ai-import-rollback/SKILL.md)                 | Reads an import change log and plans or executes rollback of applied Kontent.ai changes |
 
 ## CLI Commands
 
@@ -544,7 +545,9 @@ Whatever model is chosen (flat JSON or dynamic script), you must document how th
 6. **Create** the import definition. Persist `dryRun` and `limit` on the definition when the user wants those baked in; otherwise pass them only as CLI flags for that single run
 7. **Confirm**: "I'm about to push X items to Y. Proceed?" — repeat for the live run after the dry-run is approved
 8. **Execute** the import, reporting per-group progress and (for dry-runs) the report path under `.solution/migrations/<site>/dry-runs/`
-9. **Report** results: successes, failures, skips, and the verdict mix (create / update / skip) on dry-runs
+9. **Write and preserve the import change log** — retain the generated import change log for rollback and post-failure recovery before considering cleanup or reruns.
+10. **Use rollback when needed** — if the user wants to undo applied changes, drive [`kontent-ai-import-rollback`](../skills/kontent-ai-import-rollback/SKILL.md) from the executed change log rather than inferring the rollback from reports.
+11. **Report** results: successes, failures, skips, and the verdict mix (create / update / skip) on dry-runs
 
 ### Endpoint Plugins
 

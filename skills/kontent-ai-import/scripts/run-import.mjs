@@ -7,9 +7,9 @@
  * list or every HTML file in a locale. By default it is plan-only and writes no
  * data to Kontent.ai.
  *
- * A guarded live-write path exists for update-only operations against existing
- * variants. Creation of missing variants or linked items is intentionally
- * blocked until explicitly implemented and approved.
+ * When credentials are available, the planner resolves existing items,
+ * deterministically plans create-item / create-variant / update-variant-elements
+ * operations, and records rollback-friendly change logs.
  */
 
 import {
@@ -22,6 +22,12 @@ import {
 } from 'fs';
 import { createRequire } from 'module';
 import { dirname, join, relative, resolve } from 'path';
+import {
+  buildComponentSignature,
+  buildDeterministicName,
+  getSignatureHeadingText,
+} from './import-signature.mjs';
+import { createKontentImportClient } from './import-kontent-client.mjs';
 
 function findPackageRoot(startDir) {
   let currentDir = resolve(startDir);
@@ -41,17 +47,19 @@ function findPackageRoot(startDir) {
   }
 }
 
-const packageRoot = findPackageRoot(process.cwd());
-const workspaceRequire = createRequire(join(packageRoot, 'package.json'));
-
 let parse;
 let dotenvConfig;
-try {
-  ({ parse } = workspaceRequire('node-html-parser'));
-  ({ config: dotenvConfig } = workspaceRequire('dotenv'));
-} catch {
-  console.error('Missing dependency: run `npm install` in the workspace root.');
-  process.exit(1);
+function loadDependencies(searchDir) {
+  const packageRoot = findPackageRoot(searchDir);
+  const workspaceRequire = createRequire(join(packageRoot, 'package.json'));
+
+  try {
+    ({ parse } = workspaceRequire('node-html-parser'));
+    ({ config: dotenvConfig } = workspaceRequire('dotenv'));
+  } catch {
+    console.error('Missing dependency: run `npm install` in the workspace root.');
+    process.exit(1);
+  }
 }
 
 function printUsage() {
@@ -74,7 +82,7 @@ function printUsage() {
     '  --all-files                 Process every HTML file under --html-base-dir',
     '',
     'Execution controls:',
-    '  --execute                   Apply update-only operations to existing variants',
+    '  --execute                   Apply deterministic create/update/link operations',
     '  --allow-updates             Required with --execute; acknowledges live updates',
     '  --limit <n>                 Limit number of files processed',
     '',
@@ -83,7 +91,8 @@ function printUsage() {
     '',
     'Notes:',
     '  - Default mode is plan-only. Nothing is written to Kontent.ai unless --execute is passed.',
-    '  - Create operations are blocked. Missing variants or linked items are reported, not created.',
+    '  - Planned operations include deterministic item creation, variant upserts, and page-node linking.',
+    '  - Each run writes an import change log. Executed runs include applied operations for rollback.',
     '  - Env vars are auto-loaded from <site>/.env when present:',
     '      KONTENT_API_KEY',
     '      KONTENT_ENVIRONMENT_ID',
@@ -309,11 +318,24 @@ function normalizeValue(value) {
     .trim();
 }
 
+function normaliseComparable(value) {
+  return String(value || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\r?\n/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
 function stringifyCmsValue(raw) {
-  if (raw === null) return null;
+  if (raw === null || raw === undefined) return null;
   if (Array.isArray(raw)) return raw.length ? JSON.stringify(raw) : null;
   if (typeof raw === 'object') return JSON.stringify(raw);
   return String(raw);
+}
+
+function buildChangeLogFileName(timestamp) {
+  return `import-change-log-${timestamp.replace(/[:.]/g, '-')}.json`;
 }
 
 function classify(extracted, cms) {
@@ -383,47 +405,6 @@ function collectMappedComponents(root, componentMappings, ignoreComponents) {
   return foundComponents;
 }
 
-async function fetchVariant(itemId, languageId, credentials) {
-  const url = `https://manage.kontent.ai/v2/projects/${credentials.environmentId}/items/${itemId}/variants/${languageId}`;
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${credentials.apiKey}` },
-  });
-
-  if (response.status === 404) {
-    return {
-      cmsAvailable: false,
-      cmsFetchNote: 'Variant not found (404) — language variant may not yet exist for this page node.',
-      variant: null,
-      variantElementMap: {},
-    };
-  }
-
-  if (!response.ok) {
-    return {
-      cmsAvailable: false,
-      cmsFetchNote: `CMS API error ${response.status}: ${await response.text()}`,
-      variant: null,
-      variantElementMap: {},
-    };
-  }
-
-  const variant = await response.json();
-  const variantElementMap = {};
-  for (const element of variant.elements || []) {
-    variantElementMap[element.element.id] = {
-      raw: element.value,
-      stringValue: stringifyCmsValue(element.value),
-    };
-  }
-
-  return {
-    cmsAvailable: true,
-    cmsFetchNote: null,
-    variant,
-    variantElementMap,
-  };
-}
-
 function toKontentElementValue(fieldRule, extractedValue) {
   if (extractedValue === null || extractedValue === undefined || extractedValue === '') {
     return null;
@@ -436,107 +417,543 @@ function toKontentElementValue(fieldRule, extractedValue) {
   return String(extractedValue);
 }
 
-function buildDirectUpdatePlan(componentResults, variantElementMap, cmsAvailable) {
-  const updateElements = [];
-  const blockedOperations = [];
-  const seenElementValues = new Map();
+function buildReference(item) {
+  if (!item) return null;
+  if (item.id) return { id: item.id, codename: item.codename || null };
+  if (item.codename) return { codename: item.codename };
+  return null;
+}
 
-  for (const component of componentResults) {
-    for (const [fieldName, field] of Object.entries(component.fields)) {
-      if (!field.fieldId || !field.extractedValue) {
-        continue;
-      }
-
-      const variantElement = variantElementMap[field.fieldId];
-      if (!cmsAvailable) {
-        blockedOperations.push({
-          type: 'missing-variant-context',
-          componentName: component.componentName,
-          fieldName,
-          fieldId: field.fieldId,
-          reason: 'Live variant data is unavailable, so direct updates cannot be confirmed.',
-        });
-        continue;
-      }
-
-      if (!variantElement) {
-        blockedOperations.push({
-          type: 'linked-or-missing-field',
-          componentName: component.componentName,
-          fieldName,
-          fieldId: field.fieldId,
-          reason: 'Field is not present on the existing page variant. This likely requires linked-item matching or creation.',
-        });
-        continue;
-      }
-
-      if (Array.isArray(variantElement.raw) || (variantElement.raw && typeof variantElement.raw === 'object')) {
-        blockedOperations.push({
-          type: 'unsupported-field-shape',
-          componentName: component.componentName,
-          fieldName,
-          fieldId: field.fieldId,
-          reason: 'Field is structured, linked, or asset-based. Update-only mode only writes scalar or rich-text values.',
-        });
-        continue;
-      }
-
-      if (field.status === 'populated') {
-        continue;
-      }
-
-      if (field.status === 'drift' && component.onMatch !== 'update') {
-        blockedOperations.push({
-          type: 'drift-review',
-          componentName: component.componentName,
-          fieldName,
-          fieldId: field.fieldId,
-          reason: `Field differs in CMS and rule policy is ${component.onMatch || 'merge'}, not update.`,
-        });
-        continue;
-      }
-
-      const nextValue = toKontentElementValue(field.fieldRule, field.extractedValue);
-      const prior = seenElementValues.get(field.fieldId);
-      if (prior && prior !== nextValue) {
-        blockedOperations.push({
-          type: 'conflicting-values',
-          componentName: component.componentName,
-          fieldName,
-          fieldId: field.fieldId,
-          reason: 'Multiple extracted values targeted the same element id with different values.',
-        });
-        continue;
-      }
-
-      seenElementValues.set(field.fieldId, nextValue);
-      updateElements.push({
-        elementId: field.fieldId,
-        fieldName,
-        componentName: component.componentName,
-        value: nextValue,
-        status: field.status,
-      });
-    }
-
-    if (component.onMissing === 'create') {
-      blockedOperations.push({
-        type: 'create-blocked',
-        componentName: component.componentName,
-        reason: 'Rule allows create, but this importer is currently update-only.',
-      });
-    }
-  }
-
-  const dedupedUpdates = [];
+function mergeReferenceValues(existingRefs, newRefs) {
+  const merged = [];
   const seen = new Set();
-  for (const update of updateElements) {
-    if (seen.has(update.elementId)) continue;
-    seen.add(update.elementId);
-    dedupedUpdates.push(update);
+  for (const ref of [...(existingRefs || []), ...(newRefs || [])]) {
+    const key = ref?.id ? `id:${ref.id}` : ref?.codename ? `codename:${ref.codename}` : null;
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(ref.id ? { id: ref.id } : { codename: ref.codename });
+  }
+  return merged;
+}
+
+function chooseMutationMode(onMatch, fieldStatus) {
+  if (fieldStatus === 'populated' || fieldStatus === 'no-html') {
+    return null;
+  }
+  if (fieldStatus === 'missing') {
+    return 'set';
+  }
+  if (fieldStatus === 'drift' && onMatch === 'update') {
+    return 'set';
+  }
+  return null;
+}
+
+function serialiseElementsForKontent(elements) {
+  return elements.map((element) => ({
+    element: { id: element.elementId },
+    value: element.valueType === 'linkedItems'
+      ? (element.value || []).map((ref) => (ref.id ? { id: ref.id } : { codename: ref.codename }))
+      : element.value,
+  }));
+}
+
+function resolveComponentRule(mappingName, rule, componentMappings) {
+  if (!rule) return null;
+  if (!rule.ref) {
+    return {
+      mappingName,
+      ...rule,
+    };
   }
 
-  return { updateElements: dedupedUpdates, blockedOperations };
+  const baseRule = componentMappings[rule.ref];
+  if (!baseRule) {
+    return null;
+  }
+
+  return {
+    ...baseRule,
+    ...rule,
+    mappingName: rule.ref,
+    fields: rule.fields || baseRule.fields,
+    children: rule.children || baseRule.children,
+    kontentType: rule.kontentType || baseRule.kontentType,
+    pageNodeField: rule.pageNodeField || baseRule.pageNodeField,
+  };
+}
+
+function getFieldRole(fieldName, fieldRule) {
+  if (fieldRule.source === 'pageCanonicalUrl' || /sitecore url where/i.test(fieldName)) {
+    return 'pageUrl';
+  }
+  if (/sitecore component type/i.test(fieldName)) {
+    return 'componentType';
+  }
+  if (/^title$/i.test(fieldName) || /heading/i.test(fieldName)) {
+    return 'title';
+  }
+  return 'content';
+}
+
+function extractFieldSet(instanceRoot, pageRoot, urlPath, fields) {
+  const result = {};
+  for (const [fieldName, fieldRule] of Object.entries(fields || {})) {
+    const { value: extractedValue, source: extractSource } = extractField(instanceRoot, pageRoot, urlPath, fieldRule);
+    result[fieldName] = {
+      fieldId: fieldRule.kontentField?.id || null,
+      fieldRule,
+      extractedValue,
+      extractSource,
+      cmsValue: null,
+      status: extractedValue ? 'extractable' : 'no-html',
+      role: getFieldRole(fieldName, fieldRule),
+    };
+  }
+  return result;
+}
+
+function createEntityDescriptor({ componentName, mapping, instanceRoot, pageRoot, urlPath, instanceIndex, childParentFieldId }) {
+  const headingText = getSignatureHeadingText(instanceRoot, mapping.signatureHeadingSelector);
+  const signature = buildComponentSignature({
+    componentName,
+    headingText,
+    collisionMode: mapping.onSignatureCollision,
+    instanceIndex,
+  });
+  return {
+    componentName,
+    mappingName: mapping.mappingName || componentName,
+    kontentType: mapping.kontentType?.name || '(unknown)',
+    kontentTypeId: mapping.kontentType?.id || null,
+    pageNodeFieldId: mapping.pageNodeField?.id || null,
+    onMatch: mapping.onMatch || 'merge',
+    onMissing: mapping.onMissing || 'create',
+    partialNote: mapping._status || null,
+    codename: signature.codename,
+    signatureSeed: signature.seed,
+    signatureHeading: headingText,
+    itemName: buildDeterministicName({ componentName, headingText, urlPath }),
+    childParentFieldId,
+    fields: extractFieldSet(instanceRoot, pageRoot, urlPath, mapping.fields || {}),
+    children: [],
+  };
+}
+
+function buildEntityTreesForRule({ componentName, mapping, hostElement, pageRoot, urlPath, discovery }) {
+  const instanceRoots = mapping.iterateSelector
+    ? hostElement.querySelectorAll(mapping.iterateSelector)
+    : [hostElement];
+  const limit = mapping.allowMultiple === false ? Math.min(instanceRoots.length, 1) : instanceRoots.length;
+  const entities = [];
+
+  for (let index = 0; index < limit; index += 1) {
+    const instanceRoot = instanceRoots[index];
+    const entity = createEntityDescriptor({
+      componentName,
+      mapping,
+      instanceRoot,
+      pageRoot,
+      urlPath,
+      instanceIndex: index + 1,
+      childParentFieldId: discovery.childParentFieldId,
+    });
+
+    const collisionKey = `${entity.kontentTypeId || entity.kontentType}:${entity.codename}`;
+    const priorCount = discovery.pageEntityKeys.get(collisionKey) || 0;
+    discovery.pageEntityKeys.set(collisionKey, priorCount + 1);
+    if (priorCount > 0 && mapping.onSignatureCollision === 'warn-and-skip') {
+      discovery.blocked.push({
+        type: 'signature-collision',
+        componentName,
+        fieldName: null,
+        fieldId: null,
+        reason: `Deterministic codename ${entity.codename} collided on this page and rule policy is warn-and-skip.`,
+      });
+      continue;
+    }
+
+    for (const [childName, childRuleRaw] of Object.entries(mapping.children || {})) {
+      const childRule = resolveComponentRule(childName, childRuleRaw, discovery.componentMappings);
+      if (!childRule || !childRule.selector) {
+        continue;
+      }
+      for (const childHost of instanceRoot.querySelectorAll(childRule.selector)) {
+        const childEntities = buildEntityTreesForRule({
+          componentName: childRule.mappingName || childName,
+          mapping: childRule,
+          hostElement: childHost,
+          pageRoot,
+          urlPath,
+          discovery: {
+            ...discovery,
+            childParentFieldId: childRule.parentField?.id || null,
+          },
+        });
+        entity.children.push(...childEntities);
+      }
+    }
+
+    entities.push(entity);
+  }
+
+  return entities;
+}
+
+function summariseFieldMutation({ entity, fieldName, field, variantElement, nextValue, action }) {
+  return {
+    elementId: field.fieldId,
+    fieldName,
+    componentName: entity.componentName,
+    itemCodename: entity.codename,
+    previousValue: variantElement?.raw ?? null,
+    previousStringValue: variantElement?.stringValue ?? null,
+    value: nextValue,
+    action,
+    status: field.status,
+  };
+}
+
+function buildCreateItemOperation(entity, pageCollectionId, source) {
+  return {
+    type: 'create-item',
+    componentName: entity.componentName,
+    target: {
+      itemId: null,
+      itemCodename: entity.codename,
+      typeId: entity.kontentTypeId,
+      collectionId: pageCollectionId || null,
+    },
+    data: {
+      name: entity.itemName,
+      codename: entity.codename,
+      typeId: entity.kontentTypeId,
+      collectionId: pageCollectionId || null,
+    },
+    source,
+    rollbackAction: {
+      type: 'delete-item',
+      target: {
+        itemId: null,
+        itemCodename: entity.codename,
+      },
+    },
+  };
+}
+
+function buildVariantOperation({ componentName, itemId, itemCodename, languageId, elements, source, createVariant }) {
+  return {
+    type: createVariant ? 'create-variant' : 'update-variant-elements',
+    componentName,
+    target: {
+      itemId: itemId || null,
+      itemCodename,
+      languageId,
+    },
+    source,
+    elements,
+    rollbackAction: createVariant
+      ? {
+          type: 'delete-variant',
+          target: {
+            itemId: itemId || null,
+            itemCodename,
+            languageId,
+          },
+        }
+      : {
+          type: 'restore-variant-elements',
+          target: {
+            itemId: itemId || null,
+            itemCodename,
+            languageId,
+          },
+          elements: elements.map((element) => ({
+            elementId: element.elementId,
+            value: element.beforeValue,
+          })),
+        },
+  };
+}
+
+async function getPageVariantContext(pageNodeMatch, context) {
+  if (!pageNodeMatch || !context.kontentClient) {
+    return {
+      cmsAvailable: false,
+      cmsFetchNote: context.kontentClient
+        ? 'Page node not found in page-nodes.json — cannot fetch CMS variant.'
+        : 'KONTENT_API_KEY / KONTENT_ENVIRONMENT_ID not set — deterministic matching is disabled.',
+      variant: null,
+      variantElementMap: {},
+      pageItem: null,
+    };
+  }
+
+  const pageItem = await context.kontentClient.getContentItem(pageNodeMatch.nodeId);
+  const variantState = await context.kontentClient.getLanguageVariant(pageNodeMatch.nodeId, context.cmsLangId);
+  return {
+    cmsAvailable: variantState.exists,
+    cmsFetchNote: variantState.exists ? null : 'Page node variant not found (404) — child references cannot be attached until this language variant exists.',
+    variant: variantState.variant,
+    variantElementMap: variantState.elementMap,
+    pageItem,
+  };
+}
+
+async function matchEntity(entity, context) {
+  if (!context.kontentClient || !entity.kontentTypeId) {
+    return null;
+  }
+
+  const runtimeMatch = context.runtimeItemsByCodename.get(entity.codename);
+  if (runtimeMatch) {
+    return runtimeMatch;
+  }
+
+  const directItem = await context.kontentClient.findItemByCodename(entity.codename);
+  if (directItem) {
+    const variantState = await context.kontentClient.getLanguageVariant(directItem.id, context.cmsLangId);
+    const match = { item: directItem, variantState, matchedBy: 'codename' };
+    context.runtimeItemsByCodename.set(entity.codename, match);
+    return match;
+  }
+
+  const typeCodename = await context.kontentClient.getContentTypeCodenameById(entity.kontentTypeId);
+  if (!typeCodename) {
+    return null;
+  }
+
+  const variants = await context.kontentClient.listVariantsOfType(typeCodename, context.cmsLangId);
+  const componentTypeField = Object.values(entity.fields).find((field) => field.role === 'componentType' && field.fieldId && field.extractedValue);
+  const pageUrlField = Object.values(entity.fields).find((field) => field.role === 'pageUrl' && field.fieldId && field.extractedValue);
+  const titleField = Object.values(entity.fields).find((field) => field.role === 'title' && field.fieldId && field.extractedValue);
+
+  let candidates = variants;
+  if (componentTypeField) {
+    candidates = candidates.filter((candidate) =>
+      normaliseComparable(candidate.elementMap[componentTypeField.fieldId]?.stringValue) === normaliseComparable(componentTypeField.extractedValue)
+    );
+  }
+  if (pageUrlField) {
+    candidates = candidates.filter((candidate) =>
+      normaliseComparable(candidate.elementMap[pageUrlField.fieldId]?.stringValue) === normaliseComparable(pageUrlField.extractedValue)
+    );
+  }
+  if (titleField) {
+    candidates = candidates.filter((candidate) =>
+      normaliseComparable(candidate.elementMap[titleField.fieldId]?.stringValue) === normaliseComparable(titleField.extractedValue)
+    );
+  }
+
+  if (candidates.length === 1) {
+    const match = {
+      item: candidates[0].item,
+      variantState: {
+        exists: true,
+        variant: candidates[0].variant,
+        elementMap: candidates[0].elementMap,
+      },
+      matchedBy: 'metadata',
+    };
+    context.runtimeItemsByCodename.set(entity.codename, match);
+    return match;
+  }
+
+  if (candidates.length > 1) {
+    return {
+      ambiguous: true,
+      candidates: candidates.map((candidate) => ({
+        itemId: candidate.item?.id || candidate.variant.item.id,
+        itemCodename: candidate.item?.codename || null,
+      })),
+    };
+  }
+
+  return null;
+}
+
+async function planEntityTree(entity, context, source, pageCollectionId) {
+  const operations = [];
+  const blockedOperations = [];
+  const updateElements = [];
+  const componentResults = [];
+  const childRefsByField = new Map();
+
+  for (const child of entity.children || []) {
+    const childPlan = await planEntityTree(child, context, source, pageCollectionId);
+    operations.push(...childPlan.operations);
+    blockedOperations.push(...childPlan.blockedOperations);
+    updateElements.push(...childPlan.updateElements);
+    componentResults.push(...childPlan.componentResults);
+    if (childPlan.reference && child.childParentFieldId) {
+      const refs = childRefsByField.get(child.childParentFieldId) || [];
+      refs.push(childPlan.reference);
+      childRefsByField.set(child.childParentFieldId, refs);
+    }
+  }
+
+  const match = await matchEntity(entity, context);
+  if (match?.ambiguous) {
+    blockedOperations.push({
+      type: 'review-required',
+      componentName: entity.componentName,
+      fieldName: null,
+      fieldId: null,
+      reason: `Multiple existing items matched ${entity.codename}; review required before import.`,
+      candidates: match.candidates,
+    });
+    componentResults.push({
+      componentName: entity.componentName,
+      kontentType: entity.kontentType,
+      kontentTypeId: entity.kontentTypeId,
+      pageNodeFieldId: entity.pageNodeFieldId,
+      onMatch: entity.onMatch,
+      onMissing: entity.onMissing,
+      partialNote: entity.partialNote,
+      matchedBy: null,
+      targetCodename: entity.codename,
+      fields: entity.fields,
+    });
+    return {
+      operations,
+      blockedOperations,
+      updateElements,
+      componentResults,
+      reference: null,
+      pageNodeFieldId: entity.pageNodeFieldId,
+    };
+  }
+
+  const variantState = match?.variantState || { exists: false, variant: null, elementMap: {} };
+  let reference = match ? buildReference(match.item) : null;
+
+  if (!match && !context.kontentClient) {
+    blockedOperations.push({
+      type: 'cms-unavailable',
+      componentName: entity.componentName,
+      fieldName: null,
+      fieldId: null,
+      reason: 'Cannot safely match or create items without Kontent credentials.',
+    });
+  }
+
+  if (!match && context.kontentClient) {
+    if (entity.onMissing === 'create') {
+      operations.push(buildCreateItemOperation(entity, pageCollectionId, source));
+      reference = buildReference({ codename: entity.codename });
+    } else {
+      blockedOperations.push({
+        type: 'missing-target',
+        componentName: entity.componentName,
+        fieldName: null,
+        fieldId: null,
+        reason: `No existing ${entity.kontentType} item matched and onMissing is ${entity.onMissing}.`,
+      });
+    }
+  }
+
+  const mutationElements = [];
+  for (const [fieldName, field] of Object.entries(entity.fields)) {
+    if (!field.fieldId) {
+      continue;
+    }
+
+    const variantElement = variantState.elementMap[field.fieldId] || null;
+    const extractedValue = toKontentElementValue(field.fieldRule, field.extractedValue);
+    const cmsValue = variantElement?.stringValue ?? null;
+    const status = variantState.exists ? classify(extractedValue, cmsValue) : (extractedValue ? 'missing' : 'no-html');
+    field.cmsValue = cmsValue;
+    field.status = status;
+
+    const mutationMode = chooseMutationMode(entity.onMatch, status);
+    if (!mutationMode || extractedValue === null) {
+      continue;
+    }
+
+    mutationElements.push({
+      elementId: field.fieldId,
+      fieldName,
+      componentName: entity.componentName,
+      beforeValue: variantElement?.raw ?? null,
+      value: extractedValue,
+      valueType: field.fieldRule.extract === 'html' ? 'richText' : 'text',
+    });
+    updateElements.push(summariseFieldMutation({
+      entity,
+      fieldName,
+      field,
+      variantElement,
+      nextValue: extractedValue,
+      action: variantState.exists ? 'upsert-field' : 'set-field',
+    }));
+  }
+
+  for (const [fieldId, refs] of childRefsByField.entries()) {
+    const variantElement = variantState.elementMap[fieldId] || null;
+    const beforeRefs = Array.isArray(variantElement?.raw) ? variantElement.raw : [];
+    const mergedRefs = mergeReferenceValues(beforeRefs, refs);
+    if (JSON.stringify(beforeRefs) === JSON.stringify(mergedRefs)) {
+      continue;
+    }
+
+    mutationElements.push({
+      elementId: fieldId,
+      fieldName: '(linked items)',
+      componentName: entity.componentName,
+      beforeValue: beforeRefs,
+      value: mergedRefs,
+      valueType: 'linkedItems',
+    });
+    updateElements.push({
+      elementId: fieldId,
+      fieldName: '(linked items)',
+      componentName: entity.componentName,
+      itemCodename: reference?.codename || entity.codename,
+      previousValue: beforeRefs,
+      previousStringValue: stringifyCmsValue(beforeRefs),
+      value: mergedRefs,
+      action: 'link-children',
+      status: variantState.exists ? 'missing' : 'extractable',
+    });
+  }
+
+  if (mutationElements.length > 0 && context.kontentClient && reference) {
+    operations.push(buildVariantOperation({
+      componentName: entity.componentName,
+      itemId: reference.id || null,
+      itemCodename: reference.codename || entity.codename,
+      languageId: context.cmsLangId,
+      elements: mutationElements,
+      source,
+      createVariant: !variantState.exists,
+    }));
+  }
+
+  componentResults.push({
+    componentName: entity.componentName,
+    kontentType: entity.kontentType,
+    kontentTypeId: entity.kontentTypeId,
+    pageNodeFieldId: entity.pageNodeFieldId,
+    onMatch: entity.onMatch,
+    onMissing: entity.onMissing,
+    partialNote: entity.partialNote,
+    matchedBy: match?.matchedBy || null,
+    targetCodename: reference?.codename || entity.codename,
+    fields: entity.fields,
+  });
+
+  return {
+    operations,
+    blockedOperations,
+    updateElements,
+    componentResults,
+    reference,
+    pageNodeFieldId: entity.pageNodeFieldId,
+  };
+}
+
+function buildPlannedOperations(plan) {
+  return plan.operationPlan.operations || [];
 }
 
 function truncate(value, len = 100) {
@@ -572,8 +989,8 @@ function writeReportArtifacts(plan, htmlBaseDir, outputDir) {
   lines.push(`| **HTML File** | \`${plan.htmlFile}\` |`);
   lines.push(`| **Node ID** | \`${plan.pageNodeMatch?.nodeId ?? 'not found'}\` |`);
   lines.push(`| **Language ID** | \`${plan.cmsLangId}\` |`);
-  lines.push(`| **CMS Fetch** | ${plan.cmsAvailable ? '✅ Live' : '⚪ Not fetched'} |`);
-  lines.push(`| **Update Candidates** | ${plan.operationPlan.updateElements.length} |`);
+  lines.push(`| **CMS Fetch** | ${plan.cmsAvailable ? '✅ Live' : '⚪ Limited'} |`);
+  lines.push(`| **Planned Operations** | ${plan.operationPlan.operations.length} |`);
   lines.push(`| **Blocked Operations** | ${plan.operationPlan.blockedOperations.length} |`);
   lines.push(`| **Generated** | ${plan.generatedAt} |`, '');
 
@@ -586,44 +1003,44 @@ function writeReportArtifacts(plan, htmlBaseDir, outputDir) {
   if (plan.execution.mode !== 'execute') {
     lines.push('> **Safe mode:** this run did not write to Kontent.ai.', '');
   }
-  if (plan.operationPlan.blockedOperations.some((entry) => entry.type === 'create-blocked')) {
-    lines.push('> **Create-blocked:** linked item creation remains disabled in this importer.', '');
-  }
 
   for (const component of plan.componentResults) {
     lines.push('---', '', `## \`${component.componentName}\` → ${component.kontentType}`, '');
     if (component.partialNote) {
       lines.push(`> ⚠️ _${component.partialNote}_`, '');
     }
+    if (component.matchedBy) {
+      lines.push(`> Matched by **${component.matchedBy}** to \`${component.targetCodename}\`.`, '');
+    } else if (component.targetCodename) {
+      lines.push(`> Planned target codename: \`${component.targetCodename}\`.`, '');
+    }
+
     const fieldEntries = Object.entries(component.fields);
     if (fieldEntries.length === 0) {
       lines.push('_No field mappings defined._', '');
       continue;
     }
 
-    if (plan.cmsAvailable) {
-      lines.push('| Field | Proposed Import Value | Live (CMS) | Status |', '|-------|------------------------|------------|--------|');
-      for (const [name, field] of fieldEntries) {
-        lines.push(`| **${name}** | ${truncate(field.extractedValue)} | ${truncate(field.cmsValue)} | ${STATUS_EMOJI[field.status] ?? '?'} ${field.status} |`);
-      }
-    } else {
-      lines.push('| Field | Proposed Import Value | Status |', '|-------|------------------------|--------|');
-      for (const [name, field] of fieldEntries) {
-        lines.push(`| **${name}** | ${truncate(field.extractedValue)} | ${STATUS_EMOJI[field.status] ?? '?'} ${field.status} |`);
-      }
+    lines.push('| Field | Proposed Import Value | Live (CMS) | Status |', '|-------|------------------------|------------|--------|');
+    for (const [name, field] of fieldEntries) {
+      lines.push(`| **${name}** | ${truncate(field.extractedValue)} | ${truncate(field.cmsValue)} | ${STATUS_EMOJI[field.status] ?? '?'} ${field.status} |`);
     }
     lines.push('');
   }
 
   lines.push('---', '', '## Operation Plan', '');
-  if (plan.operationPlan.updateElements.length > 0) {
-    lines.push('| Element ID | Component | Field | Action | Value |', '|------------|-----------|-------|--------|-------|');
-    for (const update of plan.operationPlan.updateElements) {
-      lines.push(`| \`${update.elementId}\` | \`${update.componentName}\` | **${update.fieldName}** | update | ${truncate(update.value)} |`);
+  if (plan.operationPlan.operations.length > 0) {
+    lines.push('| Type | Component | Target | Details |', '|------|-----------|--------|---------|');
+    for (const operation of plan.operationPlan.operations) {
+      const target = operation.target?.itemId || operation.target?.itemCodename || plan.pageNodeMatch?.nodeId || 'n/a';
+      const detail = operation.type === 'create-item'
+        ? truncate(operation.data?.name)
+        : truncate((operation.elements || []).map((element) => element.fieldName || element.elementId).join(', '));
+      lines.push(`| \`${operation.type}\` | \`${operation.componentName || 'page'}\` | \`${target}\` | ${detail} |`);
     }
     lines.push('');
   } else {
-    lines.push('_No safe update-only operations were derived for this page._', '');
+    lines.push('_No operations were derived for this page._', '');
   }
 
   if (plan.operationPlan.blockedOperations.length > 0) {
@@ -641,137 +1058,20 @@ function writeReportArtifacts(plan, htmlBaseDir, outputDir) {
 
   lines.push('## Summary', '');
   lines.push('| Status | Count |', '|--------|-------|');
-  if (plan.cmsAvailable) {
-    lines.push(`| ✅ populated   | ${counts.populated || 0} |`);
-    lines.push(`| ⚠️ missing    | ${counts.missing || 0} |`);
-    lines.push(`| 🔄 drift      | ${counts.drift || 0} |`);
-    lines.push(`| — no-html     | ${counts['no-html'] || 0} |`);
-  } else {
-    lines.push(`| 📤 extractable | ${counts.extractable || 0} |`);
-    lines.push(`| — no-html      | ${counts['no-html'] || 0} |`);
-  }
+  lines.push(`| ✅ populated   | ${counts.populated || 0} |`);
+  lines.push(`| ⚠️ missing    | ${counts.missing || 0} |`);
+  lines.push(`| 🔄 drift      | ${counts.drift || 0} |`);
+  lines.push(`| 📤 extractable | ${counts.extractable || 0} |`);
+  lines.push(`| — no-html     | ${counts['no-html'] || 0} |`);
   lines.push(`| **Components** | ${plan.componentResults.length} |`);
   lines.push(`| **Fields total** | ${allFields.length} |`);
-  lines.push(`| **Update operations** | ${plan.operationPlan.updateElements.length} |`);
+  lines.push(`| **Element updates** | ${plan.operationPlan.updateElements.length} |`);
   lines.push(`| **Blocked operations** | ${plan.operationPlan.blockedOperations.length} |`);
   lines.push('', '_Generated by kontent-ai-import_');
 
   writeFileSync(markdownPath, lines.join('\n'), 'utf8');
   writeFileSync(jsonPath, JSON.stringify(plan, null, 2), 'utf8');
   return { markdownPath, jsonPath };
-}
-
-async function executePlan(plan, credentials) {
-  if (plan.operationPlan.updateElements.length === 0) {
-    return { executed: false, status: 'skipped', message: 'No safe update operations to apply.' };
-  }
-
-  if (!plan.pageNodeMatch) {
-    return { executed: false, status: 'blocked', message: 'Page node was not resolved; live update skipped.' };
-  }
-
-  const url = `https://manage.kontent.ai/v2/projects/${credentials.environmentId}/items/${plan.pageNodeMatch.nodeId}/variants/${plan.cmsLangId}`;
-  const response = await fetch(url, {
-    method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${credentials.apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      elements: plan.operationPlan.updateElements.map((update) => ({
-        element: { id: update.elementId },
-        value: update.value,
-      })),
-    }),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    return {
-      executed: false,
-      status: 'failed',
-      message: `Kontent update failed with ${response.status}: ${errorText}`,
-    };
-  }
-
-  return {
-    executed: true,
-    status: 'updated',
-    message: `Updated ${plan.operationPlan.updateElements.length} element(s) on page node ${plan.pageNodeMatch.nodeId}.`,
-  };
-}
-
-async function buildPlanForFile(htmlFile, context) {
-  const htmlContent = readFileSync(htmlFile, 'utf8');
-  const root = parse(htmlContent);
-  const urlPath = deriveUrlPath(htmlFile, context.htmlBaseDir, context.localLangCode);
-  const pageNodeMatch = findPageNode(urlPath, context.pageNodes, context.cmsPathPrefix);
-  const foundComponents = collectMappedComponents(root, context.componentMappings, context.ignoreComponents);
-
-  let cmsAvailable = false;
-  let cmsFetchNote = null;
-  let variantElementMap = {};
-  if (context.credentials && pageNodeMatch) {
-    const variantResult = await fetchVariant(pageNodeMatch.nodeId, context.cmsLangId, context.credentials);
-    cmsAvailable = variantResult.cmsAvailable;
-    cmsFetchNote = variantResult.cmsFetchNote;
-    variantElementMap = variantResult.variantElementMap;
-  } else if (context.credentials && !pageNodeMatch) {
-    cmsFetchNote = 'Page node not found in page-nodes.json — cannot fetch CMS variant.';
-  } else {
-    cmsFetchNote = 'KONTENT_API_KEY / KONTENT_ENVIRONMENT_ID not set — running in plan-only extraction mode.';
-  }
-
-  const componentResults = [];
-  for (const { element, componentName } of foundComponents) {
-    const mapping = context.componentMappings[componentName];
-    const componentResult = {
-      componentName,
-      kontentType: mapping.kontentType?.name || '(unknown)',
-      kontentTypeId: mapping.kontentType?.id || null,
-      pageNodeFieldId: mapping.pageNodeField?.id || null,
-      onMatch: mapping.onMatch || 'merge',
-      onMissing: mapping.onMissing || 'create',
-      partialNote: mapping._status || null,
-      fields: {},
-    };
-
-    for (const [fieldName, fieldRule] of Object.entries(mapping.fields || {})) {
-      const { value: extractedValue, source: extractSource } = extractField(element, root, urlPath, fieldRule);
-      const cmsValue = cmsAvailable && fieldRule.kontentField?.id
-        ? (variantElementMap[fieldRule.kontentField.id]?.stringValue ?? null)
-        : null;
-      componentResult.fields[fieldName] = {
-        fieldId: fieldRule.kontentField?.id || null,
-        fieldRule,
-        extractedValue,
-        extractSource,
-        cmsValue,
-        status: cmsAvailable ? classify(extractedValue, cmsValue) : (extractedValue ? 'extractable' : 'no-html'),
-      };
-    }
-
-    componentResults.push(componentResult);
-  }
-
-  const operationPlan = buildDirectUpdatePlan(componentResults, variantElementMap, cmsAvailable);
-
-  return {
-    generatedAt: new Date().toISOString(),
-    htmlFile,
-    urlPath,
-    cmsLangId: context.cmsLangId,
-    pageNodeMatch,
-    cmsAvailable,
-    cmsFetchNote,
-    componentResults,
-    operationPlan,
-    execution: {
-      mode: context.execute ? 'execute' : 'plan',
-      allowUpdates: context.allowUpdates,
-      createPolicy: 'blocked',
-    },
-  };
 }
 
 function writeBatchSummary(outputDir, summary) {
@@ -781,11 +1081,217 @@ function writeBatchSummary(outputDir, summary) {
   return summaryPath;
 }
 
+function writeChangeLog(outputDir, changeLog) {
+  if (!existsSync(outputDir)) mkdirSync(outputDir, { recursive: true });
+  const changeLogPath = join(outputDir, buildChangeLogFileName(changeLog.generatedAt));
+  writeFileSync(changeLogPath, JSON.stringify(changeLog, null, 2), 'utf8');
+  return changeLogPath;
+}
+
+async function executePlan(plan, context) {
+  if ((plan.operationPlan.operations || []).length === 0) {
+    return { executed: false, status: 'skipped', message: 'No safe update operations to apply.', operations: [] };
+  }
+
+  const appliedAt = new Date().toISOString();
+  const appliedOperations = [];
+  const runtimeItemIds = new Map();
+
+  for (const [index, operation] of plan.operationPlan.operations.entries()) {
+    if (operation.type === 'create-item') {
+      const created = await context.kontentClient.createItem(operation.data);
+      runtimeItemIds.set(operation.target.itemCodename, created.id);
+      appliedOperations.push({
+        ...operation,
+        id: `${created.id}:${index + 1}`,
+        appliedAt,
+        status: 'applied',
+        target: {
+          ...operation.target,
+          itemId: created.id,
+          itemCodename: created.codename || operation.target.itemCodename,
+        },
+        rollbackAction: {
+          ...operation.rollbackAction,
+          target: {
+            ...operation.rollbackAction.target,
+            itemId: created.id,
+            itemCodename: created.codename || operation.target.itemCodename,
+          },
+        },
+      });
+      continue;
+    }
+
+    if (operation.type === 'create-variant' || operation.type === 'update-variant-elements') {
+      const resolvedItemId = operation.target.itemId || runtimeItemIds.get(operation.target.itemCodename);
+      if (!resolvedItemId) {
+        throw new Error(`Unable to resolve item id for ${operation.target.itemCodename}`);
+      }
+
+      if (operation.type === 'update-variant-elements') {
+        try {
+          await context.kontentClient.createNewVersion(resolvedItemId, operation.target.languageId);
+        } catch {
+          // No-op: a draft may already exist or the API may not require a version transition.
+        }
+      }
+
+      const variantResult = await context.kontentClient.upsertVariant({
+        itemId: resolvedItemId,
+        languageId: operation.target.languageId,
+        elements: serialiseElementsForKontent(operation.elements),
+      });
+
+      appliedOperations.push({
+        ...operation,
+        id: `${resolvedItemId}:${operation.target.languageId}:${index + 1}`,
+        appliedAt,
+        status: 'applied',
+        target: {
+          ...operation.target,
+          itemId: resolvedItemId,
+        },
+        afterVariantId: variantResult.variant?.id || null,
+      });
+      continue;
+    }
+
+    throw new Error(`Unsupported operation type: ${operation.type}`);
+  }
+
+  return {
+    executed: true,
+    status: 'updated',
+    message: `Applied ${appliedOperations.length} operation(s).`,
+    operations: appliedOperations,
+  };
+}
+
+async function buildPlanForFile(htmlFile, context) {
+  const htmlContent = readFileSync(htmlFile, 'utf8');
+  const root = parse(htmlContent);
+  const urlPath = deriveUrlPath(htmlFile, context.htmlBaseDir, context.localLangCode);
+  const pageNodeMatch = findPageNode(urlPath, context.pageNodes, context.cmsPathPrefix);
+  const foundComponents = collectMappedComponents(root, context.componentMappings, context.ignoreComponents);
+  const pageVariantContext = await getPageVariantContext(pageNodeMatch, context);
+
+  const discovery = {
+    blocked: [],
+    childParentFieldId: null,
+    componentMappings: context.componentMappings,
+    pageEntityKeys: new Map(),
+  };
+
+  const entityTrees = [];
+  for (const { element, componentName } of foundComponents) {
+    const mapping = resolveComponentRule(componentName, context.componentMappings[componentName], context.componentMappings);
+    if (!mapping) {
+      continue;
+    }
+    entityTrees.push(...buildEntityTreesForRule({
+      componentName,
+      mapping,
+      hostElement: element,
+      pageRoot: root,
+      urlPath,
+      discovery,
+    }));
+  }
+
+  const operationPlan = {
+    operations: [],
+    updateElements: [],
+    blockedOperations: [...discovery.blocked],
+  };
+  const componentResults = [];
+  const pageRefsByField = new Map();
+  const pageCollectionId = pageVariantContext.pageItem?.collection?.id || null;
+
+  for (const entity of entityTrees) {
+    const entityPlan = await planEntityTree(entity, context, { htmlFile, urlPath }, pageCollectionId);
+    operationPlan.operations.push(...entityPlan.operations);
+    operationPlan.updateElements.push(...entityPlan.updateElements);
+    operationPlan.blockedOperations.push(...entityPlan.blockedOperations);
+    componentResults.push(...entityPlan.componentResults);
+    if (entityPlan.reference && entityPlan.pageNodeFieldId) {
+      const refs = pageRefsByField.get(entityPlan.pageNodeFieldId) || [];
+      refs.push(entityPlan.reference);
+      pageRefsByField.set(entityPlan.pageNodeFieldId, refs);
+    }
+  }
+
+  if (pageNodeMatch && pageVariantContext.variant) {
+    for (const [fieldId, refs] of pageRefsByField.entries()) {
+      const variantElement = pageVariantContext.variantElementMap[fieldId] || null;
+      const beforeRefs = Array.isArray(variantElement?.raw) ? variantElement.raw : [];
+      const mergedRefs = mergeReferenceValues(beforeRefs, refs);
+      if (JSON.stringify(beforeRefs) === JSON.stringify(mergedRefs)) {
+        continue;
+      }
+
+      operationPlan.operations.push(buildVariantOperation({
+        componentName: 'page_node',
+        itemId: pageNodeMatch.nodeId,
+        itemCodename: pageVariantContext.pageItem?.codename || 'page_node',
+        languageId: context.cmsLangId,
+        elements: [{
+          elementId: fieldId,
+          fieldName: '(page linked items)',
+          componentName: 'page_node',
+          beforeValue: beforeRefs,
+          value: mergedRefs,
+          valueType: 'linkedItems',
+        }],
+        source: { htmlFile, urlPath },
+        createVariant: false,
+      }));
+      operationPlan.updateElements.push({
+        elementId: fieldId,
+        fieldName: '(page linked items)',
+        componentName: 'page_node',
+        itemCodename: pageVariantContext.pageItem?.codename || 'page_node',
+        previousValue: beforeRefs,
+        previousStringValue: stringifyCmsValue(beforeRefs),
+        value: mergedRefs,
+        action: 'link-page-node',
+        status: 'missing',
+      });
+    }
+  } else if (pageRefsByField.size > 0) {
+    operationPlan.blockedOperations.push({
+      type: 'page-variant-missing',
+      componentName: 'page_node',
+      fieldName: null,
+      fieldId: null,
+      reason: 'Planned child items could not be attached because the target page variant is missing.',
+    });
+  }
+
+  return {
+    generatedAt: new Date().toISOString(),
+    htmlFile,
+    urlPath,
+    cmsLangId: context.cmsLangId,
+    pageNodeMatch,
+    cmsAvailable: pageVariantContext.cmsAvailable,
+    cmsFetchNote: pageVariantContext.cmsFetchNote,
+    componentResults,
+    operationPlan,
+    execution: {
+      mode: context.execute ? 'execute' : 'plan',
+      allowUpdates: context.allowUpdates,
+      createPolicy: context.kontentClient ? 'create-or-upsert' : 'disabled-without-credentials',
+    },
+  };
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   assertOptions(options);
 
   const siteDir = dirname(resolve(options.analyzerRulesPath));
+  loadDependencies(siteDir);
   const envPath = join(siteDir, '.env');
   if (existsSync(envPath)) {
     const result = dotenvConfig({ path: envPath, override: false });
@@ -823,17 +1329,29 @@ async function main() {
     execute: options.execute,
     htmlBaseDir: resolve(options.htmlBaseDir),
     ignoreComponents: new Set(analyzerRules.ignoreComponents || []),
+    kontentClient: credentials ? createKontentImportClient({
+      siteDir,
+      environmentId: credentials.environmentId,
+      apiKey: credentials.apiKey,
+    }) : null,
     localLangCode: options.localLangCode,
     pageNodes,
+    runtimeItemsByCodename: new Map(),
   };
 
   const results = [];
+  const batchId = `import-${new Date().toISOString().replace(/[:.]/g, '-')}`;
   for (const htmlFile of htmlFiles) {
     const plan = await buildPlanForFile(htmlFile, context);
     let executionResult = { executed: false, status: 'planned', message: 'Plan only. No live write attempted.' };
+    const plannedOperations = buildPlannedOperations(plan).map((operation, index) => ({
+      id: `${plan.pageNodeMatch?.nodeId || 'unresolved'}:${plan.cmsLangId}:planned:${index + 1}`,
+      status: 'planned',
+      ...operation,
+    }));
 
     if (options.execute) {
-      executionResult = await executePlan(plan, credentials);
+      executionResult = await executePlan(plan, context);
     }
 
     plan.execution.result = executionResult;
@@ -842,21 +1360,26 @@ async function main() {
       htmlFile,
       urlPath: plan.urlPath,
       pageNodeId: plan.pageNodeMatch?.nodeId || null,
+      languageId: plan.cmsLangId,
       updateCount: plan.operationPlan.updateElements.length,
       blockedCount: plan.operationPlan.blockedOperations.length,
       executionStatus: executionResult.status,
       markdownPath: artifacts.markdownPath,
       jsonPath: artifacts.jsonPath,
+      blockedOperations: plan.operationPlan.blockedOperations,
+      plannedOperations,
+      appliedOperations: executionResult.operations || [],
     });
 
     console.log(`✅ Import plan: ${artifacts.markdownPath}`);
-    console.log(`   updates=${plan.operationPlan.updateElements.length} blocked=${plan.operationPlan.blockedOperations.length} status=${executionResult.status}`);
+    console.log(`   ops=${plan.operationPlan.operations.length} updates=${plan.operationPlan.updateElements.length} blocked=${plan.operationPlan.blockedOperations.length} status=${executionResult.status}`);
   }
 
   const summary = {
     generatedAt: new Date().toISOString(),
+    batchId,
     mode: options.execute ? 'execute' : 'plan',
-    createPolicy: 'blocked',
+    createPolicy: context.kontentClient ? 'create-or-upsert' : 'disabled-without-credentials',
     totalFiles: results.length,
     totals: {
       updates: results.reduce((sum, item) => sum + item.updateCount, 0),
@@ -866,7 +1389,30 @@ async function main() {
   };
 
   const summaryPath = writeBatchSummary(resolve(options.outputDir), summary);
+  const changeLog = {
+    schemaVersion: '1.0',
+    kind: 'kontent-ai-import-change-log',
+    generatedAt: summary.generatedAt,
+    batchId,
+    mode: summary.mode,
+    environmentId: credentials?.environmentId || null,
+    createPolicy: summary.createPolicy,
+    files: results.map((result) => ({
+      htmlFile: result.htmlFile,
+      urlPath: result.urlPath,
+      pageNodeId: result.pageNodeId,
+      languageId: result.languageId,
+      executionStatus: result.executionStatus,
+      markdownPath: result.markdownPath,
+      jsonPath: result.jsonPath,
+      blockedOperations: result.blockedOperations,
+      plannedOperations: result.plannedOperations,
+      appliedOperations: result.appliedOperations,
+    })),
+  };
+  const changeLogPath = writeChangeLog(resolve(options.outputDir), changeLog);
   console.log(`📄 Batch summary: ${summaryPath}`);
+  console.log(`🧾 Change log: ${changeLogPath}`);
 }
 
 main().catch((error) => {
