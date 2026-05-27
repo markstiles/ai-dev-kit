@@ -405,16 +405,142 @@ function collectMappedComponents(root, componentMappings, ignoreComponents) {
   return foundComponents;
 }
 
-function toKontentElementValue(fieldRule, extractedValue) {
+function toKontentElementValue(fieldRule, extractedValue, targetElementType = null) {
   if (extractedValue === null || extractedValue === undefined || extractedValue === '') {
     return null;
   }
 
-  if (fieldRule.extract === 'html') {
-    return String(extractedValue);
+  if (fieldRule.extract === 'html' || targetElementType === 'rich_text') {
+    if (fieldRule.extract !== 'html') {
+      return toRichTextHtml(extractedValue);
+    }
+    return sanitiseRichTextHtml(extractedValue);
   }
 
   return String(extractedValue);
+}
+
+function escapeHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function toRichTextHtml(value) {
+  const text = String(value || '').trim();
+  if (!text) {
+    return null;
+  }
+
+  const paragraphs = text
+    .split(/\r?\n\s*\r?\n/)
+    .map((part) => part.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .map((part) => `<p>${escapeHtml(part)}</p>`)
+    .join('');
+
+  return paragraphs || null;
+}
+
+function buildParagraphsFromText(text) {
+  return String(text || '')
+    .split(/\r?\n\s*\r?\n/)
+    .map((part) => part.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .map((part) => `<p>${escapeHtml(part)}</p>`);
+}
+
+function normaliseRichTextBlocks(nodes, blocks) {
+  for (const node of nodes || []) {
+    if (!node) {
+      continue;
+    }
+
+    if (node.nodeType === 3) {
+      blocks.push(...buildParagraphsFromText(node.rawText || node.text || ''));
+      continue;
+    }
+
+    const tagName = String(node.rawTagName || node.tagName || '').toLowerCase();
+    if (!tagName) {
+      continue;
+    }
+
+    const textContent = String(node.textContent || '')
+      .replace(/\u00a0/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!textContent) {
+      continue;
+    }
+
+    if (/^h[1-6]$/.test(tagName)) {
+      blocks.push(`<${tagName}>${escapeHtml(textContent)}</${tagName}>`);
+      continue;
+    }
+
+    if (tagName === 'p' || tagName === 'blockquote') {
+      blocks.push(`<p>${escapeHtml(textContent)}</p>`);
+      continue;
+    }
+
+    if (tagName === 'ul' || tagName === 'ol') {
+      for (const child of node.childNodes || []) {
+        if (String(child.rawTagName || child.tagName || '').toLowerCase() !== 'li') {
+          continue;
+        }
+        const itemText = String(child.textContent || '')
+          .replace(/\u00a0/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (itemText) {
+          blocks.push(`<p>${escapeHtml(itemText)}</p>`);
+        }
+      }
+      continue;
+    }
+
+    normaliseRichTextBlocks(node.childNodes || [], blocks);
+  }
+}
+
+function normaliseRichTextHtml(value) {
+  if (!parse) {
+    return String(value || '').trim() || null;
+  }
+
+  const root = parse(`<div>${String(value || '')}</div>`);
+  const container = root.querySelector('div') || root;
+  const blocks = [];
+  normaliseRichTextBlocks(container.childNodes || [], blocks);
+  return blocks.join('') || null;
+}
+
+function sanitiseRichTextHtml(value) {
+  const html = String(value || '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, '')
+    .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '')
+    .replace(/<form\b[^>]*>[\s\S]*?<\/form>/gi, '')
+    .replace(/<!--([\s\S]*?)-->/g, '')
+    .trim();
+
+  if (html && !/<[a-z][\s\S]*>/i.test(html)) {
+    return toRichTextHtml(html);
+  }
+
+  const normalisedHtml = normaliseRichTextHtml(html);
+  const textOnly = String(normalisedHtml || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return normalisedHtml && textOnly ? normalisedHtml : null;
 }
 
 function buildReference(item) {
@@ -449,13 +575,67 @@ function chooseMutationMode(onMatch, fieldStatus) {
   return null;
 }
 
-function serialiseElementsForKontent(elements) {
+function serialiseElementsForKontent(elements, runtimeItemIds = new Map()) {
   return elements.map((element) => ({
     element: { id: element.elementId },
     value: element.valueType === 'linkedItems'
-      ? (element.value || []).map((ref) => (ref.id ? { id: ref.id } : { codename: ref.codename }))
+      ? (element.value || []).map((ref) => {
+        if (ref.id) {
+          return { id: ref.id };
+        }
+
+        const runtimeItemId = ref.codename ? runtimeItemIds.get(ref.codename) : null;
+        if (runtimeItemId) {
+          return { id: runtimeItemId };
+        }
+
+        return { codename: ref.codename };
+      })
       : element.value,
   }));
+}
+
+function getErrorStatus(error) {
+  return error?.response?.status || error?.request?.res?.statusCode || error?.statusCode || error?.status || null;
+}
+
+function getErrorMessage(error) {
+  return String(error?.response?.data?.message || error?.message || '').trim();
+}
+
+function isPublishedVariantUpdateError(error) {
+  return getErrorStatus(error) === 400
+    && /variant is published and cannot be updated/i.test(getErrorMessage(error));
+}
+
+function isPermissionDeniedError(error) {
+  return getErrorStatus(error) === 403
+    || error?.response?.data?.error_code === 16
+    || /sufficient permissions/i.test(getErrorMessage(error))
+    || /do not have permission/i.test(getErrorMessage(error));
+}
+
+function shouldBlockVariantExecution(error) {
+  const message = getErrorMessage(error);
+  return isPublishedVariantUpdateError(error)
+    || isPermissionDeniedError(error)
+    || /create a new version/i.test(message)
+    || /variant is published/i.test(message);
+}
+
+function buildExecutionBlockedOperation(operation, itemId) {
+  return {
+    type: 'permission-required',
+    componentName: operation.componentName,
+    fieldName: operation.elements.map((element) => element.fieldName || element.elementId).join(', '),
+    fieldId: null,
+    reason: 'Target variant is published and current credentials cannot create a new version for update.',
+    target: {
+      itemId,
+      itemCodename: operation.target.itemCodename || null,
+      languageId: operation.target.languageId,
+    },
+  };
 }
 
 function resolveComponentRule(mappingName, rule, componentMappings) {
@@ -622,13 +802,13 @@ function buildCreateItemOperation(entity, pageCollectionId, source) {
       itemId: null,
       itemCodename: entity.codename,
       typeId: entity.kontentTypeId,
-      collectionId: pageCollectionId || null,
+      collectionId: null,
     },
     data: {
       name: entity.itemName,
       codename: entity.codename,
       typeId: entity.kontentTypeId,
-      collectionId: pageCollectionId || null,
+      collectionId: null,
     },
     source,
     rollbackAction: {
@@ -772,6 +952,42 @@ async function matchEntity(entity, context) {
   return null;
 }
 
+async function getAllowedElementsForEntity(entity, match, context) {
+  if (!context.kontentClient) {
+    return null;
+  }
+
+  let resolvedMatchItem = match?.item || null;
+  if ((!resolvedMatchItem?.type?.id && !resolvedMatchItem?.type?.codename) && resolvedMatchItem?.id) {
+    resolvedMatchItem = await context.kontentClient.getContentItem(resolvedMatchItem.id);
+  }
+
+  const typeId = resolvedMatchItem?.type?.id || entity.kontentTypeId || null;
+  const typeCodename = resolvedMatchItem?.type?.codename || null;
+  if (!typeId && !typeCodename) {
+    return null;
+  }
+
+  const cacheKey = typeId || typeCodename;
+  if (context.allowedElementsByTypeId.has(cacheKey)) {
+    return context.allowedElementsByTypeId.get(cacheKey);
+  }
+
+  let contentType = null;
+  if (typeId) {
+    contentType = await context.kontentClient.getContentTypeById(typeId);
+  }
+  if (!contentType && typeCodename) {
+    contentType = await context.kontentClient.getContentTypeByCodename(typeCodename);
+  }
+
+  const allowedElements = new Map((contentType?.elements || [])
+    .filter((element) => element?.id)
+    .map((element) => [element.id, element]));
+  context.allowedElementsByTypeId.set(cacheKey, allowedElements);
+  return allowedElements;
+}
+
 async function planEntityTree(entity, context, source, pageCollectionId) {
   const operations = [];
   const blockedOperations = [];
@@ -826,6 +1042,7 @@ async function planEntityTree(entity, context, source, pageCollectionId) {
 
   const variantState = match?.variantState || { exists: false, variant: null, elementMap: {} };
   let reference = match ? buildReference(match.item) : null;
+  const allowedElements = await getAllowedElementsForEntity(entity, match, context);
 
   if (!match && !context.kontentClient) {
     blockedOperations.push({
@@ -839,8 +1056,18 @@ async function planEntityTree(entity, context, source, pageCollectionId) {
 
   if (!match && context.kontentClient) {
     if (entity.onMissing === 'create') {
-      operations.push(buildCreateItemOperation(entity, pageCollectionId, source));
-      reference = buildReference({ codename: entity.codename });
+      if (!entity.kontentTypeId) {
+        blockedOperations.push({
+          type: 'missing-content-type',
+          componentName: entity.componentName,
+          fieldName: null,
+          fieldId: null,
+          reason: `No target content type was resolved for ${entity.componentName}; create was skipped.`,
+        });
+      } else {
+        operations.push(buildCreateItemOperation(entity, pageCollectionId, source));
+        reference = buildReference({ codename: entity.codename });
+      }
     } else {
       blockedOperations.push({
         type: 'missing-target',
@@ -858,8 +1085,22 @@ async function planEntityTree(entity, context, source, pageCollectionId) {
       continue;
     }
 
+    if (allowedElements && !allowedElements.has(field.fieldId)) {
+      blockedOperations.push({
+        type: 'invalid-target-field',
+        componentName: entity.componentName,
+        fieldName,
+        fieldId: field.fieldId,
+        reason: `Field ${fieldName} is not present on target content type ${entity.kontentType}.`,
+      });
+      field.cmsValue = null;
+      field.status = 'no-html';
+      continue;
+    }
+
     const variantElement = variantState.elementMap[field.fieldId] || null;
-    const extractedValue = toKontentElementValue(field.fieldRule, field.extractedValue);
+  const targetElementType = allowedElements?.get(field.fieldId)?.type || null;
+  const extractedValue = toKontentElementValue(field.fieldRule, field.extractedValue, targetElementType);
     const cmsValue = variantElement?.stringValue ?? null;
     const status = variantState.exists ? classify(extractedValue, cmsValue) : (extractedValue ? 'missing' : 'no-html');
     field.cmsValue = cmsValue;
@@ -876,7 +1117,7 @@ async function planEntityTree(entity, context, source, pageCollectionId) {
       componentName: entity.componentName,
       beforeValue: variantElement?.raw ?? null,
       value: extractedValue,
-      valueType: field.fieldRule.extract === 'html' ? 'richText' : 'text',
+      valueType: targetElementType === 'rich_text' || field.fieldRule.extract === 'html' ? 'richText' : 'text',
     });
     updateElements.push(summariseFieldMutation({
       entity,
@@ -889,6 +1130,17 @@ async function planEntityTree(entity, context, source, pageCollectionId) {
   }
 
   for (const [fieldId, refs] of childRefsByField.entries()) {
+    if (allowedElements && !allowedElements.has(fieldId)) {
+      blockedOperations.push({
+        type: 'invalid-target-field',
+        componentName: entity.componentName,
+        fieldName: '(linked items)',
+        fieldId,
+        reason: `Linked-items field ${fieldId} is not present on target content type ${entity.kontentType}.`,
+      });
+      continue;
+    }
+
     const variantElement = variantState.elementMap[fieldId] || null;
     const beforeRefs = Array.isArray(variantElement?.raw) ? variantElement.raw : [];
     const mergedRefs = mergeReferenceValues(beforeRefs, refs);
@@ -1090,81 +1342,130 @@ function writeChangeLog(outputDir, changeLog) {
 
 async function executePlan(plan, context) {
   if ((plan.operationPlan.operations || []).length === 0) {
-    return { executed: false, status: 'skipped', message: 'No safe update operations to apply.', operations: [] };
+    return { executed: false, status: 'skipped', message: 'No safe update operations to apply.', operations: [], blockedOperations: [] };
   }
 
   const appliedAt = new Date().toISOString();
   const appliedOperations = [];
+  const blockedOperations = [];
   const runtimeItemIds = new Map();
 
+  async function applyVariantUpsert(operation, resolvedItemId) {
+    return context.kontentClient.upsertVariant({
+      itemId: resolvedItemId,
+      languageId: operation.target.languageId,
+      elements: serialiseElementsForKontent(operation.elements, runtimeItemIds),
+    });
+  }
+
   for (const [index, operation] of plan.operationPlan.operations.entries()) {
-    if (operation.type === 'create-item') {
-      const created = await context.kontentClient.createItem(operation.data);
-      runtimeItemIds.set(operation.target.itemCodename, created.id);
-      appliedOperations.push({
-        ...operation,
-        id: `${created.id}:${index + 1}`,
-        appliedAt,
-        status: 'applied',
-        target: {
-          ...operation.target,
-          itemId: created.id,
-          itemCodename: created.codename || operation.target.itemCodename,
-        },
-        rollbackAction: {
-          ...operation.rollbackAction,
+    try {
+      if (operation.type === 'create-item') {
+        const created = await context.kontentClient.createItem(operation.data);
+        runtimeItemIds.set(operation.target.itemCodename, created.id);
+        appliedOperations.push({
+          ...operation,
+          id: `${created.id}:${index + 1}`,
+          appliedAt,
+          status: 'applied',
           target: {
-            ...operation.rollbackAction.target,
+            ...operation.target,
             itemId: created.id,
             itemCodename: created.codename || operation.target.itemCodename,
           },
-        },
-      });
-      continue;
-    }
-
-    if (operation.type === 'create-variant' || operation.type === 'update-variant-elements') {
-      const resolvedItemId = operation.target.itemId || runtimeItemIds.get(operation.target.itemCodename);
-      if (!resolvedItemId) {
-        throw new Error(`Unable to resolve item id for ${operation.target.itemCodename}`);
+          rollbackAction: {
+            ...operation.rollbackAction,
+            target: {
+              ...operation.rollbackAction.target,
+              itemId: created.id,
+              itemCodename: created.codename || operation.target.itemCodename,
+            },
+          },
+        });
+        continue;
       }
 
-      if (operation.type === 'update-variant-elements') {
-        try {
-          await context.kontentClient.createNewVersion(resolvedItemId, operation.target.languageId);
-        } catch {
-          // No-op: a draft may already exist or the API may not require a version transition.
+      if (operation.type === 'create-variant' || operation.type === 'update-variant-elements') {
+        const resolvedItemId = operation.target.itemId || runtimeItemIds.get(operation.target.itemCodename);
+        if (!resolvedItemId) {
+          throw new Error(`Unable to resolve item id for ${operation.target.itemCodename}`);
+        }
+
+        let variantResult;
+
+        if (operation.type === 'update-variant-elements') {
+          try {
+            variantResult = await applyVariantUpsert(operation, resolvedItemId);
+          } catch (upsertError) {
+            if (shouldBlockVariantExecution(upsertError)) {
+              blockedOperations.push(buildExecutionBlockedOperation(operation, resolvedItemId));
+              continue;
+            }
+
+            if (!isPublishedVariantUpdateError(upsertError)) {
+              throw upsertError;
+            }
+
+            try {
+              await context.kontentClient.createNewVersion(resolvedItemId, operation.target.languageId);
+              variantResult = await applyVariantUpsert(operation, resolvedItemId);
+            } catch (newVersionError) {
+              if (!isPermissionDeniedError(newVersionError)) {
+                throw newVersionError;
+              }
+
+              blockedOperations.push(buildExecutionBlockedOperation(operation, resolvedItemId));
+              continue;
+            }
+          }
+        } else {
+          try {
+            variantResult = await applyVariantUpsert(operation, resolvedItemId);
+          } catch (upsertError) {
+            if (shouldBlockVariantExecution(upsertError)) {
+              blockedOperations.push(buildExecutionBlockedOperation(operation, resolvedItemId));
+              continue;
+            }
+
+            throw upsertError;
+          }
+        }
+
+        appliedOperations.push({
+          ...operation,
+          id: `${resolvedItemId}:${operation.target.languageId}:${index + 1}`,
+          appliedAt,
+          status: 'applied',
+          target: {
+            ...operation.target,
+            itemId: resolvedItemId,
+          },
+          afterVariantId: variantResult.variant?.id || null,
+        });
+        continue;
+      }
+
+      throw new Error(`Unsupported operation type: ${operation.type}`);
+    } catch (operationError) {
+      if (operation.type === 'create-variant' || operation.type === 'update-variant-elements') {
+        const resolvedItemId = operation.target.itemId || runtimeItemIds.get(operation.target.itemCodename) || null;
+        if (resolvedItemId && shouldBlockVariantExecution(operationError)) {
+          blockedOperations.push(buildExecutionBlockedOperation(operation, resolvedItemId));
+          continue;
         }
       }
-
-      const variantResult = await context.kontentClient.upsertVariant({
-        itemId: resolvedItemId,
-        languageId: operation.target.languageId,
-        elements: serialiseElementsForKontent(operation.elements),
-      });
-
-      appliedOperations.push({
-        ...operation,
-        id: `${resolvedItemId}:${operation.target.languageId}:${index + 1}`,
-        appliedAt,
-        status: 'applied',
-        target: {
-          ...operation.target,
-          itemId: resolvedItemId,
-        },
-        afterVariantId: variantResult.variant?.id || null,
-      });
-      continue;
+      throw operationError;
     }
-
-    throw new Error(`Unsupported operation type: ${operation.type}`);
   }
 
   return {
     executed: true,
-    status: 'updated',
-    message: `Applied ${appliedOperations.length} operation(s).`,
+    status: blockedOperations.length > 0 ? 'partial' : 'updated',
+    message: blockedOperations.length > 0
+      ? `Applied ${appliedOperations.length} operation(s); ${blockedOperations.length} blocked at execution.`
+      : `Applied ${appliedOperations.length} operation(s).`,
     operations: appliedOperations,
+    blockedOperations,
   };
 }
 
@@ -1322,6 +1623,7 @@ async function main() {
   const context = {
     analyzerRules,
     allowUpdates: options.allowUpdates,
+    allowedElementsByTypeId: new Map(),
     cmsLangId: options.cmsLangId,
     cmsPathPrefix: options.cmsPathPrefix,
     componentMappings: analyzerRules.componentMappings || {},
@@ -1352,6 +1654,9 @@ async function main() {
 
     if (options.execute) {
       executionResult = await executePlan(plan, context);
+      if (executionResult.blockedOperations?.length) {
+        plan.operationPlan.blockedOperations.push(...executionResult.blockedOperations);
+      }
     }
 
     plan.execution.result = executionResult;

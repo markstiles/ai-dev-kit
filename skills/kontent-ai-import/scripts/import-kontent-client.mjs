@@ -1,4 +1,5 @@
 import { existsSync } from 'fs';
+import { createHash } from 'crypto';
 import { createRequire } from 'module';
 import { dirname, join, resolve } from 'path';
 
@@ -22,7 +23,50 @@ function findPackageRoot(startDir) {
 
 function isNotFound(error) {
   const status = error?.response?.status || error?.request?.res?.statusCode || error?.statusCode || error?.status;
-  return status === 404 || /404|not found/i.test(String(error?.message || ''));
+  const text = [
+    error?.message,
+    error?.response?.statusText,
+    error?.response?.data?.message,
+    error?.toString?.(),
+  ].filter(Boolean).join(' ');
+  return status === 404 || /404|not found/i.test(text);
+}
+
+function isDuplicateCodename(error, codename) {
+  const validationErrors = error?.response?.data?.validation_errors;
+  if (!Array.isArray(validationErrors) || !codename) {
+    return false;
+  }
+
+  return validationErrors.some((entry) =>
+    /codename/i.test(entry?.message || '') && String(entry?.message || '').includes(codename)
+  );
+}
+
+function isInvalidRequestBody(error) {
+  const status = error?.response?.status || error?.request?.res?.statusCode || error?.statusCode || error?.status;
+  const message = String(error?.response?.data?.message || error?.message || '');
+  return status === 400 && /request body is invalid/i.test(message);
+}
+
+function buildFallbackCodename(codename) {
+  const digest = createHash('sha1').update(String(codename || '')).digest('hex').slice(0, 10);
+  return `item_${codename || 'entry'}_${digest}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 60);
+}
+
+async function findExistingItemAfterDuplicate(refreshItemByCodename, codename, typeId) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const existingItem = await refreshItemByCodename(codename);
+    if (existingItem && (!typeId || existingItem.type?.id === typeId)) {
+      return existingItem;
+    }
+  }
+
+  return null;
 }
 
 function stringifyElementValue(raw) {
@@ -70,7 +114,11 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
     }
   }
 
-  async function ensureItems() {
+  async function ensureItems(forceRefresh = false) {
+    if (forceRefresh) {
+      cache.itemsById = null;
+      cache.itemsByCodename = null;
+    }
     if (cache.itemsById) return;
     const response = await client.listContentItems().toAllPromise();
     cache.itemsById = new Map();
@@ -78,6 +126,25 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
     for (const item of response.data.items) {
       cache.itemsById.set(item.id, item);
       cache.itemsByCodename.set(item.codename, item);
+    }
+  }
+
+  async function viewItemByCodename(codename) {
+    try {
+      const response = await client.viewContentItem().byItemCodename(codename).toPromise();
+      const item = response.data;
+      await ensureItems();
+      cache.itemsById.set(item.id, item);
+      if (item.codename) {
+        cache.itemsByCodename.set(item.codename, item);
+      }
+      cache.viewedItems.set(item.id, item);
+      return item;
+    } catch (error) {
+      if (isNotFound(error)) {
+        return null;
+      }
+      throw error;
     }
   }
 
@@ -98,7 +165,22 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
     },
 
     async findItemByCodename(codename) {
+      const directItem = await viewItemByCodename(codename);
+      if (directItem) {
+        return directItem;
+      }
+
       await ensureItems();
+      return cache.itemsByCodename.get(codename) || null;
+    },
+
+    async refreshItemByCodename(codename) {
+      const directItem = await viewItemByCodename(codename);
+      if (directItem) {
+        return directItem;
+      }
+
+      await ensureItems(true);
       return cache.itemsByCodename.get(codename) || null;
     },
 
@@ -179,13 +261,82 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
     },
 
     async createItem({ name, codename, typeId, collectionId, externalId }) {
-      const response = await client.addContentItem().withData({
+      let response;
+
+      const createWithCollection = async (targetCollectionId, targetCodename = codename) => client.addContentItem().withData({
         name,
-        codename,
+        codename: targetCodename,
         external_id: externalId,
         type: { id: typeId },
-        collection: collectionId ? { id: collectionId } : undefined,
+        collection: targetCollectionId ? { id: targetCollectionId } : undefined,
       }).toPromise();
+
+      const createWithFallbackCodename = async (targetCollectionId) => {
+        const fallbackCodename = buildFallbackCodename(codename);
+        try {
+          return await createWithCollection(targetCollectionId, fallbackCodename);
+        } catch (fallbackError) {
+          if (isDuplicateCodename(fallbackError, fallbackCodename)) {
+            const existingItem = await findExistingItemAfterDuplicate(
+              this.refreshItemByCodename.bind(this),
+              fallbackCodename,
+              typeId,
+            );
+            if (existingItem) {
+              return { data: existingItem };
+            }
+          }
+          throw fallbackError;
+        }
+      };
+
+      try {
+        response = await createWithCollection(collectionId);
+      } catch (error) {
+        if (collectionId && isInvalidRequestBody(error)) {
+          try {
+            response = await createWithCollection(null);
+          } catch (retryError) {
+            if (isDuplicateCodename(retryError, codename)) {
+              const existingItem = await findExistingItemAfterDuplicate(
+                this.refreshItemByCodename.bind(this),
+                codename,
+                typeId,
+              );
+              if (existingItem) {
+                return existingItem;
+              }
+              response = await createWithFallbackCodename(null);
+            } else {
+              throw retryError;
+            }
+          }
+        }
+
+        if (response) {
+          const item = response.data;
+          await ensureItems();
+          cache.itemsById.set(item.id, item);
+          if (item.codename) {
+            cache.itemsByCodename.set(item.codename, item);
+          }
+          return item;
+        }
+
+        if (isDuplicateCodename(error, codename)) {
+          const existingItem = await findExistingItemAfterDuplicate(
+            this.refreshItemByCodename.bind(this),
+            codename,
+            typeId,
+          );
+          if (existingItem) {
+            return existingItem;
+          }
+          response = await createWithFallbackCodename(collectionId || null);
+        } else {
+          throw error;
+        }
+      }
 
       const item = response.data;
       await ensureItems();

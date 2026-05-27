@@ -104,7 +104,7 @@ async function alignPage({ nodeId, htmlFile }) {
   let variant;
   try {
     variant = await client
-      .getLanguageVariantOfItem()
+      .viewLanguageVariant()
       .byItemId(nodeId)
       .byLanguageId(localeId)
       .toPromise()

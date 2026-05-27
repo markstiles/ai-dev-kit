@@ -40,6 +40,22 @@ If credentials are omitted, the skill still builds the proposed payload and writ
 
 If credentials are present, the skill can inspect live items and variants during planning. Live writes still require the explicit `--execute --allow-updates` flags.
 
+## Recommended Execution Flow
+
+Use this sequence for the next live attempt instead of jumping straight to a large batch:
+
+1. Run one representative page into a fresh output directory and confirm the run completes with an `import-summary.json` and `import-change-log-<timestamp>.json`
+2. Review `blockedOperations` in the page report before scaling out
+3. Run the intended page batch with an explicit `--files` list so the scope is deterministic and repeatable
+4. Always write to a new output directory per attempt, for example `en-sg-live-test-24/import-tests`
+5. Treat a completed run with `executionStatus: partial` as a valid migration test result when the remaining issues are captured in `blockedOperations`
+
+For the current Forex workflow, the import is intentionally cross-locale:
+
+- source HTML locale: `en-us`
+- target Kontent locale: `en-SG`
+- target language id: `b114b027-f8ad-49b2-91e1-a0279dd265c7`
+
 ## Usage
 
 ### Single page import preview
@@ -93,6 +109,36 @@ node "$HOME/.copilot/skills/kontent-ai-import/scripts/run-import.mjs" \
   --cms-lang-id 00000000-0000-0000-0000-000000000000 \
   --output-dir .solution/migrations/forex-com/locales/en-us/import-tests \
   --execute \
+  --allow-updates
+```
+
+### Guarded live import run for the current Forex en-us -> en-SG workflow
+```powershell
+node "c:\Users\mark.stiles\.copilot\skills\kontent-ai-import\scripts\run-import.mjs" `
+  --file ".solution/migrations/forex-com/locales/en-us/html/forex-trading.html" `
+  --html-base-dir ".solution/migrations/forex-com/locales/en-us/html" `
+  --analyzer-rules ".solution/migrations/forex-com/kontent-ai-analyzer-rules.json" `
+  --page-nodes ".solution/migrations/forex-com/kontent-ai-page-nodes.json" `
+  --locale "en-us" `
+  --cms-path-prefix "master" `
+  --cms-lang-id "b114b027-f8ad-49b2-91e1-a0279dd265c7" `
+  --output-dir ".solution/migrations/forex-com/locales/en-sg-live-test-20/import-tests" `
+  --execute `
+  --allow-updates
+```
+
+### Guarded live 10-page batch for the current Forex en-us -> en-SG workflow
+```powershell
+node "c:\Users\mark.stiles\.copilot\skills\kontent-ai-import\scripts\run-import.mjs" `
+  --files ".solution/migrations/forex-com/locales/en-us/html/about-us.html,.solution/migrations/forex-com/locales/en-us/html/active-trader.html,.solution/migrations/forex-com/locales/en-us/html/bitcoin-futures-trading.html,.solution/migrations/forex-com/locales/en-us/html/central-banks.html,.solution/migrations/forex-com/locales/en-us/html/contact-forex-com.html,.solution/migrations/forex-com/locales/en-us/html/demo-account.html,.solution/migrations/forex-com/locales/en-us/html/demo-mt4-account.html,.solution/migrations/forex-com/locales/en-us/html/demo-mt5-account.html,.solution/migrations/forex-com/locales/en-us/html/earnings-release.html,.solution/migrations/forex-com/locales/en-us/html/forex-trading.html" `
+  --html-base-dir ".solution/migrations/forex-com/locales/en-us/html" `
+  --analyzer-rules ".solution/migrations/forex-com/kontent-ai-analyzer-rules.json" `
+  --page-nodes ".solution/migrations/forex-com/kontent-ai-page-nodes.json" `
+  --locale "en-us" `
+  --cms-path-prefix "master" `
+  --cms-lang-id "b114b027-f8ad-49b2-91e1-a0279dd265c7" `
+  --output-dir ".solution/migrations/forex-com/locales/en-sg-live-test-23/import-tests" `
+  --execute `
   --allow-updates
 ```
 
@@ -171,6 +217,38 @@ Current live-write support is intentionally narrow:
 4. Missing items and variants can be planned and executed when rules allow `onMissing: create`
 5. Drift only updates automatically when the rule's `onMatch` policy is `update`
 6. Ambiguous matches stay blocked and require review; the importer does not auto-pick a fuzzy candidate
+7. New child items are created without inheriting the page item's collection id; the default collection is used unless the target system resolves otherwise
+8. Deterministic create-item codenames can fall back to a stable alternate codename when the original codename collides with an existing content-type namespace codename
+9. If an entity has no resolved target content type id, the planner blocks it instead of sending an invalid create request with `type.id = null`
+10. Permission-denied variant updates are downgraded to blocked operations so a page or batch can still finish and write artifacts
+
+## Interpreting Runtime Output
+
+The script currently surfaces some Kontent SDK request traces to stdout while still succeeding overall. During a live run, these messages are not automatically fatal by themselves:
+
+- `404 Not Found` while checking `items/codename/...` usually means the deterministic item does not exist yet
+- `403 Forbidden` on a variant update often becomes a blocked operation when the credential cannot edit that item or create a new version
+- retry messages from the SDK do not indicate failure unless the process exits non-zero and no batch summary is written
+
+Treat the run as successful when all of the following are true:
+
+1. the process exits `0`
+2. `import-summary.json` exists in the batch output directory
+3. `import-change-log-<timestamp>.json` exists in the batch output directory
+
+Treat the run as failed when either of the following is true:
+
+1. the process exits non-zero
+2. the batch output directory does not contain `import-summary.json`
+
+## Common Blocked Operations
+
+These blocked states are now expected report output and should be reviewed instead of treated as crashes:
+
+- `permission-required`: the current key cannot update a variant or create a new version for it
+- `review-required`: the importer found multiple candidate items and refused to guess
+- `invalid-target-field`: the analyzer rules reference a field id that is not present on the live content type
+- `missing-content-type`: the analyzer mapping did not resolve a live Kontent content type id, so item creation was skipped
 
 ## Rollback
 
