@@ -5,14 +5,11 @@ description: "Phase 1 of the design-system sync pipeline. Transforms `.solution/
 
 # Figma Extract Tokens
 
-Extracts design variables from Figma and writes two categories of output:
-
-1. **Design system instruction files** — `.instructions.md` docs that AI agents read to understand the token system
-2. **VXA theme CSS files** — production CSS consumed by the application at runtime
+Transforms raw Figma collection JSON (written by `figma-fetch-collections`) into VXA theme CSS files consumed by the application at runtime. **No Figma connection.** No instruction docs — those are generated later by `generate-component-rules`.
 
 Supports two operation modes detected automatically:
 Operates in two modes:
-- **Bootstrap** — instruction files and theme CSS don't exist yet → full creation
+- **Bootstrap** — theme CSS doesn't exist yet → full creation
 - **Sync** — files already exist → diff and update only changed values
 
 The input is always the same: the three required JSON files in `.solution/collections/` (`color-theming.json`, `color-semantics.json`, `tailwind-css-classes.json`) written by the upstream `figma-fetch-collections` skill. This skill never calls Figma MCP tools.

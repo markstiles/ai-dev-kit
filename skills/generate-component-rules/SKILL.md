@@ -144,7 +144,19 @@ For border radius, always use the named token utility (`rounded-default`, `round
 
 ### Step 4 — Write `typography.instructions.md`
 
-Pull every `fontSize/*`, `lineHeight/*`, `fontWeight/*`, and `fontFamily/*` variable from `.solution/figma-tokens.json`. Emit one column per detected brand mode for the family table.
+Pull every `fontSize/*`, `lineHeight/*`, `fontWeight/*`, and `fontFamily/*` variable from `.solution/figma-tokens.json`. For the **fluid type scale** min/max values and unitless line-height ratios, read them from the generated `brand-a.css` theme file — it is the authoritative source because the CLI may apply rounding and normalization not present in the raw token JSON.
+
+> **Source priority:** `brand-a.css` > `figma-tokens.json` for any fluid clamp value or unitless line-height ratio. Never use hardcoded values from this SKILL template — always read the live CSS.
+
+**Single-class pattern only.** The companion variable pattern embeds line-height into the fluid utility class. Do NOT emit a "Line Height Class" column or suggest `leading-*` classes for fluid utilities.
+
+**Include `body-xs`.** This utility (`text-body-xs-fluid`) must always appear in the table.
+
+The `## Type Scale` section must contain ALL `--vxa-font-size-*` tokens from `brand-a.css` (audit requirement). Emit two tables:
+1. The 7 fluid utility rows (recommended API — Tailwind Class | Min Size | Max Size | Line Height (unitless) | Use For)
+2. A "Full token reference" table with every remaining `--vxa-font-size-*` token (static sizes + fluid min/max variants)
+
+The `## Line Height` section must contain ALL `--vxa-line-height-*` tokens — both the static rem-valued entries AND the unitless fluid ratios (e.g., `line-height-heading-a: 1.1`).
 
 ```markdown
 ---
@@ -157,53 +169,76 @@ generatedDate: "{YYYY-MM-DD}"
 
 ## Type Scale
 
-Fluid semantic pairs — use both classes together (size + line-height):
+Fluid utilities — single class, line-height included automatically via companion variable:
 
-| Tailwind Class | Line Height Class | Min Size | Max Size | Use For |
+| Tailwind Class | Min Size | Max Size | Line Height (unitless) | Use For |
 |---|---|---|---|---|
-| text-heading-a-fluid | leading-heading-a | {min}rem | {max}rem | H1, hero headings |
-| text-heading-b-fluid | leading-heading-b | {min}rem | {max}rem | H2 headings |
-| text-heading-c-fluid | leading-heading-c | {min}rem | {max}rem | H3 headings |
-| text-body-lg-fluid | leading-body-lg | {min}rem | {max}rem | Lead / large body |
-| text-body-base-fluid | leading-body-base | {min}rem | {max}rem | Standard body text |
-| text-body-sm-fluid | leading-body-sm | {min}rem | {max}rem | Small text, labels, captions |
+| text-heading-a-fluid | {heading-a-min}rem | {heading-a-max}rem | {heading-a-lh-unitless} | H1, hero headings |
+| text-heading-b-fluid | {heading-b-min}rem | {heading-b-max}rem | {heading-b-lh-unitless} | H2 headings |
+| text-heading-c-fluid | {heading-c-min}rem | {heading-c-max}rem | {heading-c-lh-unitless} | H3 headings |
+| text-body-lg-fluid | {body-lg-min}rem | {body-lg-max}rem | {body-lg-lh-unitless} | Lead / large body |
+| text-body-base-fluid | {body-base-min}rem | {body-base-max}rem | {body-base-lh-unitless} | Standard body text |
+| text-body-sm-fluid | {body-sm-min}rem | {body-sm-max}rem | {body-sm-lh-unitless} | Small text, labels |
+| text-body-xs-fluid | {body-xs-min}rem | {body-xs-max}rem | {body-xs-lh-unitless} | Captions, legal |
+
+Full `--vxa-font-size-*` token reference:
+
+| Token | Value |
+|---|---|
+<!-- ... all static font-size-* tokens (e.g. font-size-2xs, font-size-xs, ..., font-size-10xl) ... -->
+<!-- ... all fluid font-size-*-min and font-size-*-max tokens ... -->
+<!-- (do NOT include the -fluid entries here — they are already above) -->
+
+## Line Height
+
+| Token | Value |
+|---|---|
+<!-- ... all static --vxa-line-height-* tokens (rem-valued) ... -->
+<!-- ... all fluid --vxa-line-height-* tokens (unitless ratios, e.g. line-height-heading-a: 1.1) ... -->
 
 ## Font Families
 
 | Role | CSS Variable | Tailwind Class |
 |---|---|---|
-| heading | --vxa-font-family-heading | font-heading |
+| accent | --vxa-font-family-accent | font-accent |
 | body | --vxa-font-family-body | font-body |
-<!-- ... -->
+| heading | --vxa-font-family-heading | font-heading |
+| informational | --vxa-font-family-informational | font-informational |
 
-### Resolved Families per Brand
+## Font Weights
 
-| Role | brand-a | brand-b |
-|---|---|---|
-| heading | Poppins | Open Sans |
-<!-- ... one column per brand mode ... -->
+| Token | Value |
+|---|---|
+<!-- ... all --vxa-font-weight-* tokens from brand-a.css ... -->
+
+## Letter Spacing
+
+| Token | Value |
+|---|---|
+<!-- ... all --vxa-letter-spacing-* tokens from brand-a.css ... -->
 
 ## Usage
-Use the two-class fluid pattern for all text sizing — never use bare `text-sm`, `text-xl`, or `text-vxa-*` utilities.
+Use the **single-class** fluid pattern for all text sizing — never use bare `text-sm`, `text-xl`, or the old `text-vxa-*` utilities. Each fluid class includes its line-height automatically via the Tailwind v4 companion variable pattern — do NOT add a separate `leading-*` class.
 Do not stack manual breakpoint overrides; the `clamp()` values handle scaling continuously between `sm` and `xl` breakpoints.
 
 ## Fluid Typography
 
-Use the two-class pattern for all text sizing:
+Use the single-class pattern for all text sizing — line-height is included automatically:
 ```html
-<h1 class="text-heading-a-fluid leading-heading-a">...</h1>
-<p class="text-body-base-fluid leading-body-base">...</p>
+<h1 class="text-heading-a-fluid font-heading">...</h1>
+<p class="text-body-base-fluid font-body">...</p>
 ```
 
-Available fluid pairs:
-| Tailwind Class | Line Height Class | Use For |
-|---|---|---|
-| text-heading-a-fluid | leading-heading-a | H1, hero headings |
-| text-heading-b-fluid | leading-heading-b | H2 headings |
-| text-heading-c-fluid | leading-heading-c | H3 headings |
-| text-body-lg-fluid | leading-body-lg | Lead / large body |
-| text-body-base-fluid | leading-body-base | Standard body text |
-| text-body-sm-fluid | leading-body-sm | Small text, labels, captions |
+Available fluid utilities:
+| Tailwind Class | Min Size | Max Size | Use For |
+|---|---|---|---|
+| text-heading-a-fluid | {min}rem | {max}rem | H1, hero headings |
+| text-heading-b-fluid | {min}rem | {max}rem | H2 headings |
+| text-heading-c-fluid | {min}rem | {max}rem | H3 headings |
+| text-body-lg-fluid | {min}rem | {max}rem | Lead / large body |
+| text-body-base-fluid | {min}rem | {max}rem | Standard body text |
+| text-body-sm-fluid | {min}rem | {max}rem | Small text, labels |
+| text-body-xs-fluid | {min}rem | {max}rem | Captions, legal |
 ```
 
 ### Step 5 — Run the instruction-doc audit gate
@@ -281,3 +316,4 @@ Phase 1.9 — Component & token rules:
 3. The `audit:instruction-docs` gate (Step 5) is BLOCKING — never advance the phase to `complete` while it reports errors.
 4. The four-file gate (Step 7) is BLOCKING — `instructionFiles` in the state write MUST be a four-entry array; passing fewer than four is forbidden.
 5. Always advance `phases.componentRules` to `complete` before exiting.
+6. **Do NOT create a helper script.** Write the instruction docs directly — do not write a `.mjs`, `.ts`, or any other helper script to generate them. Every instruction file must be written inline by this skill using the `create_file` / `replace_string_in_file` tools. Subagent-generated scripts are not tracked, not tested, and will diverge. If a reusable generator is ever desired, it belongs in `packages/cli/src/` as a proper CLI command.
