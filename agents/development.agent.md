@@ -335,7 +335,7 @@ When the user requests a design system sync — including the Setup-agent handof
    - If the user provided a Figma URL in this conversation, parse `fileKey` from it.
    - Otherwise read `.solution/project-config.json` and use the active project's `figmaFileUrl`.
    - If neither is present, ask the user for a Figma URL and stop until provided.
-2. Dispatch the orchestrator via the `runSubagent` tool (alias `agent`) so the orchestrator runs in an isolated context. The orchestrator itself fans out to the matching worker agents (`DesignSystemPreflight`, `FigmaExtractTokens`, `FigmaSyncFonts`, `FigmaSyncTextUtility`, `FigmaSyncBaseComponentDiscover`, `FigmaSyncBaseComponent`, `GenerateComponentRules`) per phase:
+2. Dispatch the orchestrator via the `runSubagent` tool (alias `agent`) so the orchestrator runs in an isolated context. The orchestrator itself fans out to the matching worker agents (`DesignSystemPreflight`, `FigmaExtractTokens`, `FigmaSyncFonts`, `FigmaSyncBaseComponentDiscover`, `FigmaSyncBaseComponent`, `GenerateComponentRules`) per phase:
 
    ```
    Use the runSubagent tool to call the DesignSystem orchestrator agent with prompt:

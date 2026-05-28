@@ -148,11 +148,13 @@ function resolveLiteralRem(
 }
 
 /**
- * Scan `entries` for `--font-size-{name}-min` / `--font-size-{name}-max` pairs
- * and push a `--font-size-{name}-fluid: var(--vxa-font-size-{name}-fluid)`
- * entry for each complete pair.  The companion `--line-height-{name}` entry is
- * already handled by the standard `lineHeight/` category mapping when the
- * Figma token exists.
+ * Scan `entries` for `--text-{name}-min` / `--text-{name}-max` pairs and push:
+ *   1. `--text-{name}-fluid: var(--vxa-font-size-{name}-fluid)` — the fluid
+ *      font-size token (the actual clamp is computed in cssEmitter and lives in
+ *      theme CSS; inline.css only needs the var() ref).
+ *   2. `--text-{name}-fluid--line-height: var(--vxa-line-height-{name})` — the
+ *      Tailwind v4 companion sub-variable that sets line-height for this text
+ *      utility (unitless ratio, computed in cssEmitter injectLineHeightDeclarations).
  */
 function injectFluidInlineEntries(
   entries: InlineEntry[],
@@ -162,23 +164,36 @@ function injectFluidInlineEntries(
   const maxSet = new Set<string>();
 
   for (const e of entries) {
-    const minMatch = e.property.match(/^--font-size-(.+)-min$/);
-    const maxMatch = e.property.match(/^--font-size-(.+)-max$/);
+    const minMatch = e.property.match(/^--text-(.+)-min$/);
+    const maxMatch = e.property.match(/^--text-(.+)-max$/);
     if (minMatch) minSet.add(minMatch[1]);
     if (maxMatch) maxSet.add(maxMatch[1]);
   }
 
   for (const baseName of minSet) {
     if (!maxSet.has(baseName)) continue;
-    const property = `--font-size-${baseName}-fluid`;
-    if (seenProperties.has(property)) continue;
-    seenProperties.add(property);
-    entries.push({
-      group: 'Typography \u2014 Font Sizes',
-      groupOrder: 61,
-      property,
-      value: `var(--vxa-font-size-${baseName}-fluid)`,
-    });
+
+    const fluidProperty = `--text-${baseName}-fluid`;
+    if (!seenProperties.has(fluidProperty)) {
+      seenProperties.add(fluidProperty);
+      entries.push({
+        group: 'Typography \u2014 Font Sizes',
+        groupOrder: 61,
+        property: fluidProperty,
+        value: `var(--vxa-font-size-${baseName}-fluid)`,
+      });
+    }
+
+    const lhProperty = `--text-${baseName}-fluid--line-height`;
+    if (!seenProperties.has(lhProperty)) {
+      seenProperties.add(lhProperty);
+      entries.push({
+        group: 'Typography \u2014 Font Sizes',
+        groupOrder: 61,
+        property: lhProperty,
+        value: `var(--vxa-line-height-${baseName})`,
+      });
+    }
   }
 }
 

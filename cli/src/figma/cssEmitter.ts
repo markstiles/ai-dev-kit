@@ -126,6 +126,10 @@ export function collectDeclarations(
   // for any min/max pairs discovered in the declarations above.
   injectFluidClampDeclarations(out, doc, options);
 
+  // Post-process: compute unitless --vxa-line-height-{name} values for semantic
+  // fluid sizes using one of three strategies (see injectLineHeightDeclarations).
+  injectLineHeightDeclarations(out, doc, options);
+
   return out;
 }
 
@@ -183,6 +187,99 @@ function injectFluidClampDeclarations(
       property: `--vxa-font-size-${baseName}-fluid`,
       value: clampValue,
     });
+  }
+}
+
+/**
+ * Compute unitless line-height values for semantic fluid font sizes.
+ *
+ * Runs after injectFluidClampDeclarations so the maxMap is populated.
+ * Three strategies by priority:
+ *
+ *   Case 2 — lineHeight/{name}-min AND lineHeight/{name}-max both exist in
+ *             declarations → produce a fluid clamp() (same formula as font-size).
+ *
+ *   Case 1 — lineHeight/{name} exists (single value) → unitless = lhRem / maxRem.
+ *             Replaces the existing rem declaration in-place.
+ *
+ *   Case 3 — no lineHeight token at all → unitless = (maxRem + 0.5) / maxRem
+ *             (adds 0.5rem ≈ 8px comfortable leading above the max size).
+ *             Adds a new declaration.
+ */
+function injectLineHeightDeclarations(
+  decls: EmittedDeclaration[],
+  doc: TokenDocument,
+  options: EmitOptions
+): void {
+  const remBase = options.remBase ?? 16;
+
+  // Build index of max font-size values for semantic fluid sizes.
+  const maxFsMap = new Map<string, number>();
+  for (const d of decls) {
+    const m = d.property.match(/^--vxa-font-size-(.+)-max$/);
+    if (m) {
+      const remVal = parseFloat(d.value);
+      if (!isNaN(remVal)) maxFsMap.set(m[1], remVal);
+    }
+  }
+  if (maxFsMap.size === 0) return;
+
+  // Index existing line-height declarations by base name.
+  const lhMinMap = new Map<string, EmittedDeclaration>();
+  const lhMaxMap = new Map<string, EmittedDeclaration>();
+  const lhMap = new Map<string, EmittedDeclaration>();
+  for (const d of decls) {
+    const minM = d.property.match(/^--vxa-line-height-(.+)-min$/);
+    const maxM = d.property.match(/^--vxa-line-height-(.+)-max$/);
+    const baseM = d.property.match(/^--vxa-line-height-(.+)$/);
+    if (minM) lhMinMap.set(minM[1], d);
+    else if (maxM) lhMaxMap.set(maxM[1], d);
+    else if (baseM) lhMap.set(baseM[1], d);
+  }
+
+  // Resolve viewport breakpoints for Case 2 clamp.
+  const minWidthRem = resolveBreakpointRem(doc, 'breakpoint/sm', remBase);
+  const maxWidthRem = resolveBreakpointRem(doc, 'breakpoint/xl', remBase);
+
+  for (const [baseName, maxFsRem] of maxFsMap) {
+    const lhMin = lhMinMap.get(baseName);
+    const lhMax = lhMaxMap.get(baseName);
+    const lhBase = lhMap.get(baseName);
+
+    if (lhMin && lhMax && minWidthRem !== null && maxWidthRem !== null) {
+      // Case 2: fluid clamp for line-height.
+      const minLhRem = parseFloat(lhMin.value);
+      const maxLhRem = parseFloat(lhMax.value);
+      if (!isNaN(minLhRem) && !isNaN(maxLhRem)) {
+        decls.push({
+          group: 'Typography — Line Heights',
+          groupOrder: 62,
+          property: `--vxa-line-height-${baseName}-fluid`,
+          value: computeFluidClamp({
+            minSizeRem: minLhRem,
+            maxSizeRem: maxLhRem,
+            minWidthRem,
+            maxWidthRem,
+          }),
+        });
+      }
+    } else if (lhBase) {
+      // Case 1: single line-height — replace rem value with unitless ratio.
+      const lhRem = parseFloat(lhBase.value);
+      if (!isNaN(lhRem) && maxFsRem !== 0) {
+        const unitless = lhRem / maxFsRem;
+        lhBase.value = Number(unitless.toFixed(6)).toString();
+      }
+    } else {
+      // Case 3: no line-height token — derive from max font-size + 0.5rem.
+      const unitless = (maxFsRem + 0.5) / maxFsRem;
+      decls.push({
+        group: 'Typography — Line Heights',
+        groupOrder: 62,
+        property: `--vxa-line-height-${baseName}`,
+        value: Number(unitless.toFixed(6)).toString(),
+      });
+    }
   }
 }
 
@@ -264,7 +361,7 @@ function convertFloat(
     return formatOpacity(value);
   }
   if (variableName.startsWith('lineHeight/')) {
-    return convertLineHeight(value, { remBase: options.remBase });
+    return convertLineHeight(value, { remBase: options.remBase, variableName });
   }
   // All other dimensional FLOATs (fontSize, spacing, radius, container,
   // breakpoint, letterSpacing, blur, borderWidth, width/height scales).

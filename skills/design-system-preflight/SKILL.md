@@ -194,7 +194,7 @@ If the user provided `extractionPath B` (or it was already stored), check that t
 vxa design-system:state set --phase preflight --status complete
 ```
 
-> Snapshot fingerprints (`tokenHash`, `lastFetchHash`, `lastFontClassesHash`) are written by their owning phases (`tokens`, `fetch`, `textUtility`) when they run — preflight does not seed them. The orchestrator's dirty-check guards treat missing fingerprints as "never run", which is the correct semantic.
+> Snapshot fingerprints (`tokenHash`, `lastFetchHash`) are written by their owning phases (`tokens`, `fetch`) when they run — preflight does not seed them. The orchestrator's dirty-check guards treat missing fingerprints as "never run", which is the correct semantic.
 
 ### Step 6 — Report
 

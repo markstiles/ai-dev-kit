@@ -17,7 +17,7 @@ You orchestrate the design-system sync pipeline. You do not extract tokens, edit
 ## Inputs
 
 - `fileKey` — optional Figma file key. If absent, resolve from `.solution/project-config.json`.
-- `mode` — optional run mode. `token-only` runs only `preflight → tokens → fonts → textUtility` and exits before `baseComponents`. Default: `full`.
+- `mode` — optional run mode. `token-only` runs only `preflight → tokens → fonts` and exits before `baseComponents`. Default: `full`.
 - `componentSync` — optional comma-separated component names (e.g., `Button,Alert`). If absent, `baseComponents` is **skipped** automatically. Pass `all` to sync every discovered component.
 
 ## Pre-check — state file exists

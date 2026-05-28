@@ -25,7 +25,7 @@ Launcher for the design-system sync pipeline. The pipeline is a Ralph loop drive
      Return its final output verbatim.
    ```
 
-   Note: `search/searchSubagent` is a codebase-search tool, not an agent runner. The orchestrator itself dispatches each phase to its matching worker agent (e.g., `DesignSystemPreflight`, `FigmaFetchCollections`, `FigmaExtractTokens`, `FigmaSyncFonts`, `FigmaSyncTextUtility`, `FigmaSyncBaseComponentDiscover`, `FigmaSyncBaseComponent`, `GenerateComponentRules`) via `runSubagent`.
+   Note: `search/searchSubagent` is a codebase-search tool, not an agent runner. The orchestrator itself dispatches each phase to its matching worker agent (e.g., `DesignSystemPreflight`, `FigmaFetchCollections`, `FigmaExtractTokens`, `FigmaSyncFonts`, `FigmaSyncBaseComponentDiscover`, `FigmaSyncBaseComponent`, `GenerateComponentRules`) via `runSubagent`.
 
 3. Pass through whatever the orchestrator reports. Do not add commentary, do not run the pipeline yourself.
 

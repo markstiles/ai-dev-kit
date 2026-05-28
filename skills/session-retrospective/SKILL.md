@@ -211,7 +211,7 @@ For each approved item:
 
 ## Step 4b — Sync Design-System State (if applicable)
 
-If `.solution/design-system-state.json` exists AND any design-system phase surfaced a learning, gap, or workaround during this session (preflight, tokens, fonts, textUtility, baseComponents, componentRules), log one structured issue per learning via the CLI.
+If `.solution/design-system-state.json` exists AND any design-system phase surfaced a learning, gap, or workaround during this session (preflight, tokens, fonts, baseComponents, componentRules), log one structured issue per learning via the CLI.
 
 For each learning, run:
 
