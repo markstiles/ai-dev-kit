@@ -26,6 +26,7 @@ import { convertColor } from './valueConverters/color';
 import { convertDimensionToRem } from './valueConverters/dimension';
 import { convertFontFamily } from './valueConverters/fontFamily';
 import { convertLineHeight } from './valueConverters/lineHeight';
+import { computeFluidClamp } from './valueConverters/fluidClamp';
 
 export interface EmitOptions {
   remBase?: number;
@@ -121,7 +122,90 @@ export function collectDeclarations(
     }
   }
 
+  // Post-process: inject computed --vxa-font-size-{name}-fluid clamp() variables
+  // for any min/max pairs discovered in the declarations above.
+  injectFluidClampDeclarations(out, doc, options);
+
   return out;
+}
+
+/**
+ * Scan the collected declarations for `--vxa-font-size-{name}-min` /
+ * `--vxa-font-size-{name}-max` pairs, read the `breakpoint/sm` and
+ * `breakpoint/xl` viewport widths from the token document, and push a
+ * computed `--vxa-font-size-{name}-fluid: clamp(...)` declaration for each
+ * complete pair.
+ *
+ * The injection is skipped silently when breakpoint vars are absent (e.g.
+ * during unit tests with minimal fixtures).
+ */
+function injectFluidClampDeclarations(
+  decls: EmittedDeclaration[],
+  doc: TokenDocument,
+  options: EmitOptions
+): void {
+  const remBase = options.remBase ?? 16;
+
+  const minWidthRem = resolveBreakpointRem(doc, 'breakpoint/sm', remBase);
+  const maxWidthRem = resolveBreakpointRem(doc, 'breakpoint/xl', remBase);
+  if (minWidthRem === null || maxWidthRem === null) return;
+
+  // Index min/max rem values keyed by base name.
+  const minMap = new Map<string, number>();
+  const maxMap = new Map<string, number>();
+
+  for (const d of decls) {
+    const minMatch = d.property.match(/^--vxa-font-size-(.+)-min$/);
+    const maxMatch = d.property.match(/^--vxa-font-size-(.+)-max$/);
+    if (minMatch) {
+      const remVal = parseFloat(d.value);
+      if (!isNaN(remVal)) minMap.set(minMatch[1], remVal);
+    }
+    if (maxMatch) {
+      const remVal = parseFloat(d.value);
+      if (!isNaN(remVal)) maxMap.set(maxMatch[1], remVal);
+    }
+  }
+
+  for (const [baseName, minSizeRem] of minMap) {
+    const maxSizeRem = maxMap.get(baseName);
+    if (maxSizeRem === undefined) continue;
+
+    const clampValue = computeFluidClamp({
+      minSizeRem,
+      maxSizeRem,
+      minWidthRem,
+      maxWidthRem,
+    });
+    decls.push({
+      group: 'Typography — Font Sizes',
+      groupOrder: 61,
+      property: `--vxa-font-size-${baseName}-fluid`,
+      value: clampValue,
+    });
+  }
+}
+
+/**
+ * Look up a `breakpoint/*` variable anywhere in the token document and return
+ * its value converted to rem. Returns `null` if the variable is not found.
+ */
+function resolveBreakpointRem(
+  doc: TokenDocument,
+  variableName: string,
+  remBase: number
+): number | null {
+  for (const collection of Object.values(doc.collections)) {
+    const variable = collection.variables[variableName];
+    if (!variable || variable.type !== 'FLOAT') continue;
+    const modeId = Object.keys(variable.valuesByMode)[0];
+    if (!modeId) continue;
+    const val = variable.valuesByMode[modeId];
+    if (val.kind === 'raw' && 'value' in val && typeof val.value === 'number') {
+      return val.value / remBase;
+    }
+  }
+  return null;
 }
 
 function resolveAndConvert(

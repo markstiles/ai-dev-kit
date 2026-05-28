@@ -167,14 +167,14 @@ export const ComponentNameDefault: React.FC<ComponentNameProps> = (props) => {
         <Text
           tag="h2"
           field={title}
-          className="text-vxa-4xl font-semibold mb-4"
+          className="text-heading-b-fluid font-semibold mb-4"
         />
 
         {/* Optional field — gate with value check or editing mode */}
         {(!!description?.value || isPageEditing) && (
           <RichText
             field={description}
-            className="text-vxa-base mb-6 max-w-150"
+            className="text-body-base-fluid mb-6 max-w-150"
           />
         )}
 
@@ -344,10 +344,10 @@ export const ComponentNameItem: React.FC<ComponentNameItemProps> = ({
   return (
     <article className="@container flex flex-col gap-4 p-6 rounded-default bg-card">
       {(!!fields.title?.value || isPageEditing) && (
-        <Text tag="h3" field={fields.title} className="text-vxa-xl font-semibold" />
+        <Text tag="h3" field={fields.title} className="text-heading-c-fluid font-semibold" />
       )}
       {(!!fields.description?.value || isPageEditing) && (
-        <Text tag="p" field={fields.description} className="text-vxa-base text-muted-foreground" />
+        <Text tag="p" field={fields.description} className="text-body-base-fluid text-muted-foreground" />
       )}
     </article>
   );
@@ -398,7 +398,7 @@ const datasource = fields?.data?.datasource;
 const titleField = datasource?.title?.jsonValue;
 const items = datasource?.items?.results ?? [];
 
-<Text field={titleField} tag="h2" className="text-vxa-4xl" />
+<Text field={titleField} tag="h2" className="text-heading-b-fluid" />
 {items.map((item, i) => (
   <ComponentNameItem key={i} fields={{
     title: item.title?.jsonValue,
@@ -452,7 +452,7 @@ Prefer container queries over viewport media queries for component-level respons
   </div>
 
   {/* Container-query responsive text */}
-  <p className="text-vxa-base @md:text-vxa-lg">
+  <p className="text-body-base-fluid @md:text-body-lg-fluid">
 
   {/* Detect container width in JS */}
   const containerRef = useRef<HTMLElement>(null);

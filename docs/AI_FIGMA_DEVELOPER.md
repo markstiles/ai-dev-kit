@@ -110,7 +110,7 @@ https://figma.com/design/kL9xQn2VwM8pYrTb4ZcHjF/DesignSystem?node-id=42-15
 
 1. Calls `get_design_context` on the node to read layout, typography, colors, and spacing
 2. Calls `get_screenshot` to get a visual reference for comparison
-3. Maps Figma tokens to VXA CSS variables (`bg-primary`, `text-vxa-lg`, etc.)
+3. Maps Figma tokens to VXA CSS variables (`bg-primary`, `text-heading-b-fluid leading-heading-b`, etc.)
 4. Generates the full 5-file VXA component set
 5. Registers it in `component-map.ts`
 6. Compares a Storybook screenshot against the Figma screenshot (if Storybook is running)

@@ -81,7 +81,7 @@ export type ComponentNameParams = {
 
 // In variant:
 const HeadingTag = (rendering?.params?.headingLevel ?? 'h2') as keyof JSX.IntrinsicElements;
-<Text tag={HeadingTag} field={fields.title} className="text-vxa-4xl font-semibold" />
+<Text tag={HeadingTag} field={fields.title} className="text-heading-b-fluid font-semibold" />
 ```
 
 ---
@@ -96,7 +96,7 @@ const HeadingTag = (rendering?.params?.headingLevel ?? 'h2') as keyof JSX.Intrin
   aria-expanded={isOpen}
   aria-controls={`panel-${id}`}
   onClick={() => toggle(id)}
-  className="flex w-full items-center justify-between py-4 text-vxa-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+  className="flex w-full items-center justify-between py-4 text-body-base-fluid font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 >
   {label}
   <ChevronIcon className={cn('transition-transform', isOpen && 'rotate-180')} aria-hidden="true" />
@@ -121,8 +121,8 @@ const HeadingTag = (rendering?.params?.headingLevel ?? 'h2') as keyof JSX.Intrin
   aria-describedby="dialog-description"
   onClose={handleClose}
 >
-  <h2 id="dialog-title" className="text-vxa-2xl font-semibold">Title</h2>
-  <p id="dialog-description" className="text-vxa-base">Description</p>
+  <h2 id="dialog-title" className="text-heading-b-fluid font-semibold">Title</h2>
+  <p id="dialog-description" className="text-body-base-fluid">Description</p>
   <button type="button" aria-label="Close dialog" onClick={handleClose}>×</button>
 </dialog>
 

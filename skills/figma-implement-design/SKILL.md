@@ -21,6 +21,82 @@ Translates Figma designs into production-ready VXA components for Sitecore XM Cl
 - **OR** when using `figma-desktop` MCP: User can select a node directly in the Figma desktop app (no URL required)
 - Project should have an established design system or component library (preferred)
 
+## Figma Input Formats
+
+The skill accepts several levels of Figma design completeness. Richer inputs produce more accurate output. Detect the format from what the user provides and adapt accordingly — never reject a partial input.
+
+### Format 1: Deliverable Frame (Best Case)
+
+A single Figma frame that contains both a **color scheme section** and a **responsive design section**.
+
+**Recommended structure:**
+```
+[Component Name] - Spec Frame
+├── Color Schemes (desktop layout, all color variants)
+│   ├── Default / Light
+│   ├── Primary
+│   ├── Muted / Gray
+│   └── Dark
+└── Responsive Design (one color scheme, all breakpoints)
+    ├── Desktop (e.g., 3-column grid)
+    ├── Tablet (e.g., 2-column grid)
+    └── Mobile (e.g., 1-column stacked)
+```
+
+**Why this works:**
+- Color tokens apply universally across breakpoints — once CVA variants are established from the desktop color scheme examples, mobile inherits them automatically. There is no need to repeat all color schemes at every breakpoint.
+- The responsive section teaches layout changes (column counts, spacing, font size reflow) independently of color.
+
+**How to process:**
+1. Call `get_design_context` + `get_screenshot` on the **entire frame node**.
+2. Parse the top section first → build CVA `colorScheme` variant mapping.
+3. Parse the responsive section → extract breakpoint-specific layout classes (`@container`, grid columns, spacing).
+4. Combine into the final component — CVA handles color, container queries handle layout.
+
+**Detection:** The frame contains visually distinct rows or groups labeled with color scheme names (e.g., "Light", "Dark", "Primary") AND a separate row or group labeled "Responsive" or showing the same layout at multiple widths.
+
+---
+
+### Format 2: Multiple Figma URLs (Variant Splits)
+
+The user provides two or more separate Figma URLs — one per color scheme, breakpoint, or state.
+
+**Examples:**
+- `https://figma.com/design/.../hero-light?node-id=1-1` and `https://figma.com/design/.../hero-dark?node-id=1-2`
+- Separate URLs for desktop, tablet, and mobile frames
+
+**How to process:**
+1. Call `get_design_context` + `get_screenshot` on **each URL** in sequence.
+2. Treat the first URL as the primary structural reference.
+3. Diff subsequent URLs against the first to extract what changes per variant (colors, spacing, column count).
+4. Map color differences → CVA `colorScheme` variants. Map layout differences → responsive classes.
+5. Note in the implementation summary which URL contributed which variants.
+
+**Detection:** The user provides more than one Figma URL, or references "here's the dark version" / "and the mobile layout" as separate links.
+
+---
+
+### Format 3: Single Component or Frame (Minimum Input)
+
+The user provides a single Figma URL or selects a single component node — no color scheme variants, no responsive breakdowns.
+
+**How to process:**
+1. Call `get_design_context` + `get_screenshot` on the node.
+2. Implement the component as designed — one visual state.
+3. Infer responsive behavior from layout clues in the design context (auto-layout direction, min/max widths, wrap behavior).
+4. Scaffold CVA `colorScheme` variants using VXA semantic tokens, but flag that they are inferred — not confirmed against a design.
+5. After generating, note what's missing in the implementation summary:
+
+```
+⚠ Color scheme variants: inferred from VXA tokens — no Figma color scheme examples provided.
+⚠ Responsive layout: inferred from auto-layout constraints — no mobile/tablet frame provided.
+Consider providing a deliverable frame for higher-fidelity output.
+```
+
+**Detection:** Exactly one URL or node ID is provided and the frame does not contain multiple visually distinct color or breakpoint groups.
+
+---
+
 ## Required Workflow
 
 **Follow these steps in order. Do not skip steps.**

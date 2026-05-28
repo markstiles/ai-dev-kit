@@ -99,11 +99,13 @@ Group all variables by `resolvedType` and name prefix:
 | `color/*` (COLOR) | colors | theme CSS + inline.css |
 | `spacing/*` (FLOAT) | spacing | theme CSS + inline.css |
 | `radius/*` or `border-radius/*` (FLOAT) | radii | theme CSS + inline.css |
-| `fontSize/*` or `font-size/*` (FLOAT) | typography — sizes | theme CSS + inline.css |
+| `fontSize/*` (FLOAT, plain) | typography — sizes | theme CSS + inline.css |
+| `fontSize/*-min` + `fontSize/*-max` (FLOAT pair) | typography — fluid sizes | theme CSS (min, max + computed `clamp()`) + inline.css (var refs) |
 | `fontFamily/*` or `font-family/*` (STRING) | typography — families | theme CSS + inline.css |
 | `fontStyle/*` (STRING) | typography — styles | theme CSS |
 | `fontWeight/*` or `font-weight/*` (FLOAT) | typography — weights | theme CSS + inline.css |
-| `lineHeight/*` or `line-height/*` (FLOAT) | typography — line heights | theme CSS + inline.css |
+| `lineHeight/*` (FLOAT, single) | typography — line heights | theme CSS + inline.css. When paired with a fluid font-size pair, the px value is normalized to unitless and emitted as `--vxa-line-height-{name}`. |
+| `lineHeight/*-min` + `lineHeight/*-max` (FLOAT pair) | typography — fluid line heights | theme CSS (min/max unitless ratios + computed `clamp()`) + inline.css (var ref). Applied when both `-min` and `-max` variants exist for the same base name. |
 | `letterSpacing/*` or `letter-spacing/*` (FLOAT) | typography — tracking | theme CSS + inline.css |
 | `blur/*` (FLOAT) | blur | theme CSS + inline.css |
 | `borderWidth/*` or `border-width/*` (FLOAT) | border widths | theme CSS + inline.css |
@@ -115,6 +117,65 @@ Group all variables by `resolvedType` and name prefix:
 | `height/*` (FLOAT) | height scale | theme CSS + inline.css |
 | `shadow/*` | shadows | visual reference only (no CSS var) |
 | `disabled` (FLOAT) | disabled opacity | theme CSS + inline.css |
+
+**Fluid typography pairs** — When `fontSize/` variables exist as complementary `-min` / `-max` pairs (e.g. `fontSize/heading-a-min` + `fontSize/heading-a-max`), the writer automatically:
+1. Emits the individual `--vxa-font-size-{name}-min` and `--vxa-font-size-{name}-max` declarations.
+2. Reads `breakpoint/sm` and `breakpoint/xl` from the token document to determine the viewport range. **Never hardcode these values** — they must come from the Figma `breakpoint/*` variables.
+3. Computes the clamp formula: `slope = (maxSize − minSize) / (maxWidth − minWidth)`, `y = minSize − (slope × minWidth)`, and emits `--vxa-font-size-{name}-fluid: clamp(minRem, calc(yRem + slope×100vw), maxRem)`.
+4. In `inline.css`, maps `--text-{name}-fluid: var(--vxa-font-size-{name}-fluid)` so the Tailwind `text-{name}-fluid` utility is available. **Note:** Tailwind v4 uses `--text-*` as the font-size namespace (NOT `--font-size-*`) — `--font-size-*` generates no utility classes.
+5. Emits `--vxa-line-height-{name}` as a **unitless** value using the three-pattern normalization below (evaluated in order for each fluid pair).
+6. In `inline.css`, maps the companion variable `--text-{name}-fluid--line-height: var(--vxa-line-height-{name})` alongside the font-size entry. This is the Tailwind v4 **companion variable pattern** — defining `--text-{name}--line-height` (double-dash) causes Tailwind to embed `line-height` directly in the `text-{name}-fluid` utility class. **Note:** Do NOT also emit a standalone `--leading-{name}` for fluid pairs — that would create a redundant separate utility and conflict with the companion value.
+
+Components then use the **single-class pattern**: `text-{name}-fluid` (e.g. `text-heading-a-fluid`). The line-height is automatically included — no separate `leading-*` class is needed or correct.
+
+### Line height pixel normalization (evaluated in order per fluid font-size pair)
+
+Figma exports all variable values in pixels, not unitless ratios. The writer must convert to unitless before emitting CSS. Evaluate the three patterns below **in order** for each fluid pair:
+
+#### Pattern 0 — No line height token (default fallback)
+When **no** `lineHeight/{name}` token exists for the fluid pair, derive a default unitless line height from the max font size:
+
+```
+defaultUnitless = (maxFontSizePx + 8) / maxFontSizePx
+// e.g., (48 + 8) / 48 = 56 / 48 ≈ 1.167
+```
+
+Emit:
+```css
+--vxa-line-height-{name}: 1.167; /* unitless — no unit suffix */
+```
+
+#### Pattern 1 — Single line height (`lineHeight/{name}`)
+Divide the pixel line height by the **max font size** (also in px from Figma) to produce a unitless ratio:
+
+```
+unitless = lineHeightPx / maxFontSizePx
+// e.g., 64px / 48px ≈ 1.333
+```
+
+Emit:
+```css
+--vxa-line-height-{name}: 1.333; /* unitless — no unit suffix */
+```
+
+#### Pattern 2 — Paired min/max line heights (`lineHeight/{name}-min` + `lineHeight/{name}-max`)
+When **both** `-min` and `-max` line height variables exist for the same base name, apply the same clamp slope formula used for font sizes, operating on unitless ratios at each end:
+
+```
+unitlessMin = lineHeightMinPx / fontSizeMinPx
+unitlessMax = lineHeightMaxPx / fontSizeMaxPx
+
+slope             = (unitlessMax − unitlessMin) / (maxWidth − minWidth)
+yAxisIntersection = unitlessMin − (slope × minWidth)
+preferred         = yAxisIntersection + (slope × 100)vw
+```
+
+Emit:
+```css
+--vxa-line-height-{name}: clamp({unitlessMin}, calc({y} + {slope*100}vw), {unitlessMax});
+```
+
+> **Critical:** The emitted `--vxa-line-height-{name}` value must **never** have a `px`, `rem`, or any other unit suffix — only a bare number or a `clamp()` of bare numbers. CSS `line-height` with a unit creates a fixed value unrelated to font size; unitless creates a ratio relative to the element's computed font size.
 
 **Breakpoints and containers** — Tailwind requires literal rem values for `@breakpoint`/`@container` queries (it cannot resolve `var()` refs). Write the computed rem value directly: `--breakpoint-md: 52.125rem` (derived from `breakpoint/md = 834px ÷ 16`). Do not write `var(--vxa-breakpoint-md)` for these two categories in `inline.css`.
 

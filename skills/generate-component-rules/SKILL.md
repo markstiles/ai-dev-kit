@@ -157,10 +157,16 @@ generatedDate: "{YYYY-MM-DD}"
 
 ## Type Scale
 
-| Size | px | rem | Line Height | VXA Class |
+Fluid semantic pairs — use both classes together (size + line-height):
+
+| Tailwind Class | Line Height Class | Min Size | Max Size | Use For |
 |---|---|---|---|---|
-| 2xs | 10 | 0.625rem | 12px | text-vxa-2xs |
-<!-- ... all font sizes ... -->
+| text-heading-a-fluid | leading-heading-a | {min}rem | {max}rem | H1, hero headings |
+| text-heading-b-fluid | leading-heading-b | {min}rem | {max}rem | H2 headings |
+| text-heading-c-fluid | leading-heading-c | {min}rem | {max}rem | H3 headings |
+| text-body-lg-fluid | leading-body-lg | {min}rem | {max}rem | Lead / large body |
+| text-body-base-fluid | leading-body-base | {min}rem | {max}rem | Standard body text |
+| text-body-sm-fluid | leading-body-sm | {min}rem | {max}rem | Small text, labels, captions |
 
 ## Font Families
 
@@ -178,8 +184,26 @@ generatedDate: "{YYYY-MM-DD}"
 <!-- ... one column per brand mode ... -->
 
 ## Usage
-Always use `text-vxa-*` classes for font sizing. Never use bare `text-sm`, `text-xl`.
-The VXA utilities include responsive adjustments at `md:` and `xl:` — do not stack manual breakpoint overrides.
+Use the two-class fluid pattern for all text sizing — never use bare `text-sm`, `text-xl`, or `text-vxa-*` utilities.
+Do not stack manual breakpoint overrides; the `clamp()` values handle scaling continuously between `sm` and `xl` breakpoints.
+
+## Fluid Typography
+
+Use the two-class pattern for all text sizing:
+```html
+<h1 class="text-heading-a-fluid leading-heading-a">...</h1>
+<p class="text-body-base-fluid leading-body-base">...</p>
+```
+
+Available fluid pairs:
+| Tailwind Class | Line Height Class | Use For |
+|---|---|---|
+| text-heading-a-fluid | leading-heading-a | H1, hero headings |
+| text-heading-b-fluid | leading-heading-b | H2 headings |
+| text-heading-c-fluid | leading-heading-c | H3 headings |
+| text-body-lg-fluid | leading-body-lg | Lead / large body |
+| text-body-base-fluid | leading-body-base | Standard body text |
+| text-body-sm-fluid | leading-body-sm | Small text, labels, captions |
 ```
 
 ### Step 5 — Run the instruction-doc audit gate
@@ -204,7 +228,7 @@ Call `create_design_system_rules` (or the equivalent codebase-rules generator av
    - shared `cn()` / `cva()` usage
    - import conventions
 2. Read the three token docs just written (Steps 2–4).
-3. Read `inline.css` and `text-vxa.css` for the actual Tailwind utility surface.
+4. Read `inline.css` for the actual Tailwind utility surface.
 4. Synthesize a `components.instructions.md` that documents:
    - When to use each shadcn primitive
    - CVA variant conventions

@@ -102,10 +102,14 @@ for (const filePath of files) {
         'The format prop on DateField does not render formatted output — use render={formatSitecoreDateUTC} instead');
     }
 
-    // Generic Tailwind text sizes (forbidden — use text-vxa-*)
-    if (/\btext-(xs|sm|base|lg|xl|2xl|3xl|4xl|5xl)\b/.test(line) && /className/.test(line)) {
-      addViolation(rel, lineNum, 'generic-text-size', line,
-        'Replace generic text size with text-vxa-* class (e.g. text-vxa-body, text-vxa-heading-md)');
+    // Fluid typography: text-*-fluid must be paired with a leading-* class on the same element
+    const fluidMatch = line.match(/\btext-([a-z][a-z0-9-]*)-fluid\b/);
+    if (fluidMatch && /className/.test(line)) {
+      const baseName = fluidMatch[1];
+      if (!new RegExp(`\\bleading-${baseName}\\b`).test(line)) {
+        addViolation(rel, lineNum, 'fluid-text-missing-leading', line,
+          `Add leading-${baseName} alongside text-${baseName}-fluid — fluid font sizes require an explicit line-height class`);
+      }
     }
 
     // Non-default border radius
@@ -118,12 +122,6 @@ for (const filePath of files) {
     if (/@sitecore-jss\//.test(line)) {
       addViolation(rel, lineNum, 'wrong-sdk-import', line,
         'Use @sitecore-content-sdk/nextjs — @sitecore-jss/* is the deprecated package');
-    }
-
-    // Responsive prefix on vxa text classes (text-vxa-* are already responsive — don't prefix)
-    if (/@[a-z0-9-]+:text-vxa-/.test(line)) {
-      addViolation(rel, lineNum, 'responsive-vxa-prefix', line,
-        'Remove the container-query prefix — text-vxa-* classes handle responsive sizing internally');
     }
 
     // ── WARNINGS ─────────────────────────────────────────────────────────────

@@ -7,7 +7,7 @@ effort: high
 
 # Figma Fetch Collections
 
-One unit of the Ralph loop driven by `@DesignSystem`. Pulls **every** Figma variable collection (resolving Path A or Path B based on `extractionPath`) and writes one JSON file per collection under `.solution/collections/`. Downstream token-transform phases (`tokens`, `fonts`, `textUtility`) read **exclusively** from those files — no Figma MCP access.
+One unit of the Ralph loop driven by `@DesignSystem`. Pulls **every** Figma variable collection (resolving Path A or Path B based on `extractionPath`) and writes one JSON file per collection under `.solution/collections/`. Downstream token-transform phases (`tokens`, `fonts`) read **exclusively** from those files — no Figma MCP access.
 
 ## Read-Only Gate
 
@@ -58,8 +58,9 @@ Any of the following patterns in the script code must trigger the gate:
 - `unit` — **optional** — when present, the orchestrator is dispatching this skill for **one collection only** (e.g. `"color-theming"`). When omitted, fetch all expected collections.
 - `expectedCollections` — defaults to:
   ```
-  ["Color Theming", "Color Semantics", "Tailwind CSS Classes", "Tailwind CSS Font Classes"]
+  ["Color Theming", "Color Semantics", "Tailwind CSS Classes"]
   ```
+  `"Tailwind CSS Font Classes"` is **deprecated** — the `textUtility` phase that consumed it has been removed (VSCPD-560). If the collection still exists in Figma it is persisted to disk (Hard rule 5) but is no longer required for completeness.
   This is a **completeness gate**, not an allowlist. The skill MUST persist every collection found in the file (forward-compatible). Missing entries from the expected list cause the phase to fail.
 - `outputDir` — defaults to `.solution/collections/`.
 
@@ -68,7 +69,7 @@ Any of the following patterns in the script code must trigger the gate:
 The orchestrator may dispatch this skill once per collection to limit context window usage. When `unit` is provided:
 
 1. Only fetch and write the collection whose kebab-case slug matches `unit` (e.g. `unit = "color-theming"` → fetch only `Color Theming`).
-2. After writing its file, update only that entry in `phases.fetch.collections` (use `vxa design-system:state set --phase fetch --field 'collections.<slug>=...'`). Do **not** mark the phase complete — the orchestrator calls `vxa design-system:state fetch:complete` only after all four collections are present on disk.
+2. After writing its file, update only that entry in `phases.fetch.collections` (use `vxa design-system:state set --phase fetch --field 'collections.<slug>=...'`). Do **not** mark the phase complete — the orchestrator calls `vxa design-system:state fetch:complete` only after all required collections are present on disk.
 3. Skip Step 6 (completeness gate) — that gate runs only in full-collection mode.
 4. Report completion of the single collection, then exit.
 
@@ -132,7 +133,7 @@ const batchIds = c.variableIds.slice(batchStart, batchStart + batchSize);
 const vars = {};
 for (const id of batchIds) {
   const v = await figma.variables.getVariableByIdAsync(id);
-  vars[v.id] = { name: v.name, resolvedType: v.resolvedType, valuesByMode: v.valuesByMode };
+  vars[v.name] = { id: v.id, resolvedType: v.resolvedType, valuesByMode: v.valuesByMode };
 }
 return {
   collectionName: c.name,
@@ -229,7 +230,7 @@ collectionsHash = sha256(
 )
 ```
 
-Note: `tailwind-css-font-classes` is NOT included in `collectionsHash` — `textUtility` keys its own dirty-check off the per-collection hash directly.
+Note: `tailwind-css-font-classes` is no longer included in `collectionsHash` — the `textUtility` phase that used it has been removed (VSCPD-560). If the collection is still present on disk it is ignored by all downstream phases.
 
 ## Step 8 — State update
 
@@ -247,7 +248,7 @@ This command reads every `*.json` in `.solution/collections/`, computes per-file
 ```bash
 vxa design-system:state set --phase fetch --status failed \
   --field errorMessage='<reason>' \
-  --field 'missingCollections=["tailwind-css-font-classes"]'
+  --field 'missingCollections=["color-theming"]'
 ```
 
 ## Step 9 — Report
@@ -259,7 +260,7 @@ Phase 0.5 — Fetch:
       color-theming (440 vars, 4 modes) → .solution/collections/color-theming.json [sha256:ab12…]
       color-semantics (120 vars, 4 modes) → ...
       tailwind-css-classes (310 vars, 2 modes) → ...
-      tailwind-css-font-classes (15 vars, 3 modes) → ...
+      tailwind-css-font-classes (15 vars, 3 modes) → ... [deprecated — persisted but not required]
   • Extras: <list or "none">
   • collectionsHash: <short>
   • Total time: <Ns>

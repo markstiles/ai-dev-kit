@@ -3,6 +3,7 @@ name: figma-sync-text-utility
 description: "Phase 1.7 of the design-system sync pipeline. Generates `text-vxa.css` (responsive text utilities) from the Figma 'Tailwind CSS Font Classes' collection. Dispatched by the @DesignSystem orchestrator. Do NOT invoke directly."
 model: sonnet
 effort: medium
+deprecated: true
 ---
 
 # Figma Sync Text Utility

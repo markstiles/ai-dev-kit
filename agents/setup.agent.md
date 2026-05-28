@@ -18,8 +18,8 @@ handoffs:
     prompt: I just completed running the @setup agent. I am new to this project and want to learn about this project workflow and its parts.
     send: true
   - label: Sync a new design system
-    agent: Development
-    prompt: @DesignSystem sync
+    agent: Design System
+    prompt: @Design System sync
     send: true
   - label: Start building project tickets
     agent: Development

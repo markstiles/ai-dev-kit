@@ -8,23 +8,16 @@ generatedDate: "2026-05-06"
 
 ## Type Scale
 
-| Size | Value | VXA Class |
-|---|---|---|
-| 10xl | 5.5rem | text-vxa-10xl |
-| 2xl | 2rem | text-vxa-2xl |
-| 2xs | 0.75rem | text-vxa-2xs |
-| 3xl | 2.25rem | text-vxa-3xl |
-| 4xl | 2.5rem | text-vxa-4xl |
-| 5xl | 3rem | text-vxa-5xl |
-| 6xl | 3.5rem | text-vxa-6xl |
-| 7xl | 4rem | text-vxa-7xl |
-| 8xl | 4.5rem | text-vxa-8xl |
-| 9xl | 5rem | text-vxa-9xl |
-| base | 1.25rem | text-vxa-base |
-| lg | 1.5rem | text-vxa-lg |
-| sm | 1rem | text-vxa-sm |
-| xl | 1.75rem | text-vxa-xl |
-| xs | 0.875rem | text-vxa-xs |
+Fluid utilities — single class, line-height included automatically via companion variable:
+
+| Tailwind Class | Min Size | Max Size | Use For |
+|---|---|---|---|
+| text-heading-a-fluid | 2.5rem | 3.5rem | H1, hero headings |
+| text-heading-b-fluid | 2rem | 2.75rem | H2 headings |
+| text-heading-c-fluid | 1.5rem | 2rem | H3 headings |
+| text-body-lg-fluid | 1.25rem | 1.5rem | Lead / large body |
+| text-body-base-fluid | 1rem | 1.25rem | Standard body text |
+| text-body-sm-fluid | 0.875rem | 1rem | Small text, labels, captions |
 
 ## Line Height
 
@@ -81,5 +74,23 @@ generatedDate: "2026-05-06"
 | letter-spacing-widest | 0.1rem |
 
 ## Usage
-Always use `text-vxa-*` classes for font sizing. Never use bare `text-sm`, `text-xl`.
-The VXA utilities include responsive adjustments at `md:` and `xl:` — do not stack manual breakpoint overrides.
+Use the **single-class** fluid pattern for all text sizing — never use bare `text-sm`, `text-xl`, or the old `text-vxa-*` utilities. Each fluid class includes its line-height automatically via the Tailwind v4 companion variable pattern — do NOT add a separate `leading-*` class.
+Do not stack manual breakpoint overrides; the `clamp()` values handle scaling continuously between `sm` (44rem) and `xl` (80rem) breakpoints.
+
+## Fluid Typography
+
+Use the single-class pattern for all text sizing — line-height is included automatically:
+```html
+<h1 class="text-heading-a-fluid">...</h1>
+<p class="text-body-base-fluid">...</p>
+```
+
+Available fluid utilities:
+| Tailwind Class | Min Size | Max Size | Use For |
+|---|---|---|---|
+| text-heading-a-fluid | 2.5rem | 3.5rem | H1, hero headings |
+| text-heading-b-fluid | 2rem | 2.75rem | H2 headings |
+| text-heading-c-fluid | 1.5rem | 2rem | H3 headings |
+| text-body-lg-fluid | 1.25rem | 1.5rem | Lead / large body |
+| text-body-base-fluid | 1rem | 1.25rem | Standard body text |
+| text-body-sm-fluid | 0.875rem | 1rem | Small text, labels, captions |

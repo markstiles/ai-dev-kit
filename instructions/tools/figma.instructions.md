@@ -23,7 +23,7 @@ This document outlines the styling conventions and best practices for implementi
 - All theme configuration is done in the `/styles` directory
 - Use CSS variables defined in `/styles` directory for:
   - Color schemes (`.bg-primary .text-primary-foreground`, `.bg-secondary .text-secondary-foreground`, `.bg-accent .text-accent-foreground` etc.)
-  - Typography scales, Figma font sizes map to a custom vxa class named `.text-vxa-*`
+  - Typography scales — use the **two-class fluid pattern**: `text-{name}-fluid leading-{name}` (e.g., `text-heading-a-fluid leading-heading-a`)
   - Spacing units follow Tailwind's spacing scale (e.g., `p-4`, `m-2`, `space-y-4`)
 - Apply Tailwind classes that reference these CSS variables following the shadcn/UI pattern
   - example: `bg-primary text-primary-foreground` for background color
@@ -125,29 +125,31 @@ These colors are used for alerts, notifications, and feedback.
 
 ## Typography
 
-### Font Sizes
+### Font Sizes — Fluid Clamp System
 
-VXA uses a responsive text size system with the `text-vxa-*` utility classes. These map to different text sizes at different breakpoints.
+VXA uses a CSS `clamp()` fluid typography system. Font size tokens are stored in Figma as `-min`/`-max` FLOAT pairs under `fontSize/`, paired with a single `lineHeight/` value.
 
-| Figma Token    | Figma Value | CSS Variable            | VXA Class          | Mobile (<768px)   | MD (≥768px)      | XL (≥1280px)     |
-|----------------|-------------|-------------------------|--------------------|--------------------|------------------|------------------|
-| fontSize.2xs   | 12px        | `--vxa-font-size-2xs`   | `text-vxa-2xs`     | 12px (0.75rem)     | 12px (0.75rem)   | 14px (0.875rem)  |
-| fontSize.xs    | 14px        | `--vxa-font-size-xs`    | `text-vxa-xs`      | 14px (0.875rem)    | 14px (0.875rem)  | 16px (1rem)      |
-| fontSize.sm    | 16px        | `--vxa-font-size-sm`    | `text-vxa-sm`      | 16px (1rem)        | 16px (1rem)      | 16px (1rem)      |
-| fontSize.base  | 20px        | `--vxa-font-size-base`  | `text-vxa-base`    | 16px (1rem)        | 20px (1.25rem)   | 24px (1.5rem)    |
-| fontSize.lg    | 24px        | `--vxa-font-size-lg`    | `text-vxa-lg`      | 20px (1.25rem)     | 24px (1.5rem)    | 28px (1.75rem)   |
-| fontSize.xl    | 28px        | `--vxa-font-size-xl`    | `text-vxa-xl`      | 24px (1.5rem)      | 28px (1.75rem)   | 32px (2rem)      |
-| fontSize.2xl   | 32px        | `--vxa-font-size-2xl`   | `text-vxa-2xl`     | 28px (1.75rem)     | 32px (2rem)      | 36px (2.25rem)   |
-| fontSize.3xl   | 36px        | `--vxa-font-size-3xl`   | `text-vxa-3xl`     | 32px (2rem)        | 36px (2.25rem)   | 40px (2.5rem)    |
-| fontSize.4xl   | 40px        | `--vxa-font-size-4xl`   | `text-vxa-4xl`     | 36px (2.25rem)     | 40px (2.5rem)    | 48px (3rem)      |
-| fontSize.5xl   | 48px        | `--vxa-font-size-5xl`   | `text-vxa-5xl`     | 40px (2.5rem)      | 48px (3rem)      | 56px (3.5rem)    |
-| fontSize.6xl   | 56px        | `--vxa-font-size-6xl`   | `text-vxa-6xl`     | 48px (3rem)        | 56px (3.5rem)    | 64px (4rem)      |
-| fontSize.7xl   | 64px        | `--vxa-font-size-7xl`   | `text-vxa-7xl`     | 56px (3.5rem)      | 64px (4rem)      | 72px (4.5rem)    |
-| fontSize.8xl   | 72px        | `--vxa-font-size-8xl`   | `text-vxa-8xl`     | 56px (3.5rem)      | 72px (4.5rem)    | 80px (5rem)      |
-| fontSize.9xl   | 80px        | `--vxa-font-size-9xl`   | `text-vxa-9xl`     | 56px (3.5rem)      | 80px (5rem)      | 88px (5.5rem)    |
-| fontSize.10xl  | 88px        | `--vxa-font-size-10xl`  | `text-vxa-10xl`    | 56px (3.5rem)      | 88px (5.5rem)    | 88px (5.5rem)    |
+#### Figma Token Convention
 
-**IMPORTANT**: Always use the `text-vxa-*` classes instead of standard Tailwind `text-*` classes to ensure proper responsive behavior.
+| Figma Token Pair | CSS Variable | Tailwind Class |
+|---|---|---|
+| `fontSize/heading-a-min` + `fontSize/heading-a-max` | `--vxa-font-size-heading-a-fluid` | `text-heading-a-fluid` |
+| `fontSize/heading-b-min` + `fontSize/heading-b-max` | `--vxa-font-size-heading-b-fluid` | `text-heading-b-fluid` |
+| `fontSize/heading-c-min` + `fontSize/heading-c-max` | `--vxa-font-size-heading-c-fluid` | `text-heading-c-fluid` |
+| `fontSize/body-lg-min` + `fontSize/body-lg-max` | `--vxa-font-size-body-lg-fluid` | `text-body-lg-fluid` |
+| `fontSize/body-base-min` + `fontSize/body-base-max` | `--vxa-font-size-body-base-fluid` | `text-body-base-fluid` |
+| `fontSize/body-sm-min` + `fontSize/body-sm-max` | `--vxa-font-size-body-sm-fluid` | `text-body-sm-fluid` |
+
+#### Two-Class Pattern (Required)
+
+Always apply text size and line-height together:
+
+```html
+<h1 class="text-heading-a-fluid">Heading</h1>
+<p class="text-body-base-fluid">Body text</p>
+```
+
+**IMPORTANT**: Use the single-class fluid pattern — line-height is included automatically. Never use bare `text-sm`, `text-xl`, or `text-vxa-*` classes, and do NOT add a separate `leading-*` class.
 
 ### Font Weights
 
@@ -223,8 +225,8 @@ When creating components, use the Tailwind utility classes that correspond to th
 ```tsx
 // Example component using design tokens
 <div className="bg-primary text-primary-foreground p-6 rounded-default">
-  <h2 className="text-vxa-2xl font-semibold">Heading</h2>
-  <p className="text-vxa-base">Description text</p>
+  <h2 className="text-heading-b-fluid leading-heading-b font-semibold">Heading</h2>
+  <p className="text-body-base-fluid leading-body-base">Description text</p>
   <button className="bg-secondary text-secondary-foreground px-4 py-2 rounded-md">
     Click Me
   </button>
@@ -235,7 +237,7 @@ When creating components, use the Tailwind utility classes that correspond to th
 
 1. **Text Styling**:
    ```tsx
-   <h1 className="text-vxa-3xl font-bold text-foreground">
+   <h1 className="text-heading-a-fluid leading-heading-a font-bold text-foreground">
      Main Heading
    </h1>
    ```
