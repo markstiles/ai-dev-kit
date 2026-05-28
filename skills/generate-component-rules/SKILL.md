@@ -18,7 +18,8 @@ One unit of the Ralph loop driven by `@DesignSystem`. Generates the four design-
 Read `.solution/design-system-state.json`:
 - Confirm `phases.tokens.status === "complete"` (token JSON must exist).
 - Confirm `phases.baseComponents.status` is `complete` or `skipped`.
-- Pull `docsDir` from the state file. Default: `instructions/design-system/`.
+- Pull `docsDir` from the state file. Default: `<projectRoot>/instructions/design-system/` (where `projectRoot` is the CWD where the sync is running).
+- **Validate `docsDir`:** if the resolved path falls outside the project root (e.g. it points into `$HOME/.copilot/`), discard it and use the default. Log a warning: `"⚠️ docsDir in state points outside project root — using default."`
 
 Read `.solution/figma-tokens.json` — this is the source of truth for every token-table emission below. If it is missing or empty, stop and report: `"figma-tokens.json missing — re-run the tokens phase before componentRules."`
 
@@ -29,7 +30,7 @@ Read `.solution/figma-tokens.json` — this is the source of truth for every tok
 Read the current token hash from state:
 
 ```bash
-npx vxa design-system:state get --field phases.tokens.tokenHash
+node "$HOME/.copilot/cli/bin/cli.js" design-system:state get --field phases.tokens.tokenHash
 ```
 
 Store it as `CURRENT_TOKEN_HASH`.
@@ -54,7 +55,7 @@ For each file, apply this logic:
 After writing each doc, record the token hash so future runs can use it:
 
 ```bash
-npx vxa design-system:state set --phase componentRules \
+node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase componentRules \
   --field lastTokenHash="<CURRENT_TOKEN_HASH>"
 ```
 
@@ -102,6 +103,15 @@ Theme files define the values; `inline.css` maps them to Tailwind.
 import { getColorClassNamesCva } from '@/lib/utils/colorSchemeCva';
 const { bgClass, textClass } = getColorClassNamesCva(colorScheme);
 ```
+
+### Anti-patterns
+- ❌ Never use arbitrary OKLCH values inline: `bg-[oklch(50%_0.2_180)]`
+- ❌ Never use hex colors: `bg-[#FF0000]`
+- ❌ Never use RGB/HSL: `bg-[rgb(255,0,0)]`
+- ❌ Never use default Tailwind palette classes: `bg-sky-600`, `bg-blue-500`, `bg-gray-900`, `text-slate-700` etc. — these bypass the project's brand tokens entirely
+- ❌ Never interpolate token names into class strings: `bg-${color}-600`, `text-${tone}-800` — Tailwind's scanner cannot detect dynamically-constructed class names and the CSS will never be generated
+- ✅ Always use semantic token utilities: `bg-primary`, `text-foreground`, `border-border`
+- ✅ For runtime color switching, use CSS variables directly: `bg-[var(--primary)]` is safe because the full string is static
 ```
 
 ### Step 3 — Write `spacing.instructions.md`
@@ -246,7 +256,7 @@ Available fluid utilities:
 Before writing `components.instructions.md`, validate the three token docs:
 
 ```bash
-npx vxa audit:instruction-docs
+node "$HOME/.copilot/cli/bin/cli.js" audit:instruction-docs
 ```
 
 `audit:instruction-docs` enforces that `colors.instructions.md`, `typography.instructions.md`, and `spacing.instructions.md` contain a row for every `--vxa-*` token in the generated theme CSS. Missing rows mean a doc was sampled/truncated and must be regenerated to full per-token-per-mode coverage.
@@ -268,7 +278,9 @@ Call `create_design_system_rules` (or the equivalent codebase-rules generator av
    - When to use each shadcn primitive
    - CVA variant conventions
    - Token usage rules (referencing the three docs above)
-   - Anti-patterns (e.g., `text-vxa-sm` + `leading-5`, arbitrary-value classes, `rounded-full` on non-circular elements)
+   - Anti-patterns (e.g., `text-vxa-sm` + `leading-5`, arbitrary-value classes, `rounded-full` on non-circular elements, `bg-sky-600` default-palette leakage, dynamic class interpolation `bg-${color}-600`, bare `outline-none` without a `focus-visible:ring-*` replacement, conflicting utilities like `grid flex` or `w-full w-64` on the same element)
+   - A **"Dynamic classes"** section explaining that Tailwind detects classes through plain-text scanning and cannot detect string interpolation (`bg-${color}-600`). CVA is the required solution because `cva()` variant maps appear as complete static strings that the scanner finds. The safe runtime alternative for CSS variable switching is `bg-[var(--token-name)]`.
+   - An **"Accessibility"** section covering: (a) never use bare `outline-none` without replacing it with a visible `focus-visible:ring-2 focus-visible:ring-{token}` — bare outline removal makes interactive elements keyboard-invisible; (b) always pair `hover:*` states with `focus-visible:*` equivalents; (c) touch targets should use explicit `min-h-*`/`min-w-*` rather than relying on padding alone.
 
 Write the output to `<docsDir>/components.instructions.md`.
 

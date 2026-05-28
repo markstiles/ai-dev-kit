@@ -87,8 +87,13 @@ export function collectDeclarations(
   darkColorsOnly: boolean
 ): EmittedDeclaration[] {
   const out: EmittedDeclaration[] = [];
+  const paletteSet = new Set<string>(doc.paletteCollections ?? []);
 
   for (const [collectionName, collection] of Object.entries(doc.collections)) {
+    // Skip palette collections — they exist in doc.collections for alias
+    // resolution but should never contribute CSS variables directly.
+    if (paletteSet.has(collectionName)) continue;
+
     const modeId = resolveModeId(doc, themeName, collectionName);
     if (!modeId) continue; // collection not represented in this theme
 

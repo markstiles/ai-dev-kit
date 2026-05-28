@@ -155,7 +155,7 @@ Per-orchestration timeline written to `.solution/runs/<runId>.json`.
 | `audit:theme-parity [--root <path>] [--brand <name…>] [--write-fallbacks] [--log-issues] [--phase <p>] [--state-path <path>] [--json] [--strict]` | Cross-brand drift check. With `--write-fallbacks`, patches missing `--vxa-*` values into the brand CSS with a TODO marker. With `--log-issues`, appends one `knownIssues` entry per finding. |
 | `audit:generated-css [--themes] [--text-utility] [--themes-dir <path>] [--text-vxa-path <path>] [--file-key <key>] [--json]` | Validate generated theme CSS and `text-vxa.css` for structural errors. Used as the gate inside `design-system:state set --status complete` for CSS-producing phases. |
 | `audit:instruction-docs [--docs-dir <path>] [--themes-dir <path>] [--doc colors\|typography\|spacing …] [--json]` | Verify auto-generated instruction docs cover every token in the generated theme CSS. |
-| `audit:theme-css [--input <path>] [--themes-dir <path>] [--themes <names>] [--ignore <names>] [--require-input] [--json]` | Lockdown gate: confirm `themes/*.css` carry the generator header and match what the writer would emit. Catches hand edits that drift from the canonical source. |
+| `audit:theme-css [--input <path>] [--themes-dir <path>] [--themes <names>] [--ignore <names>] [--require-input] [--file-key <key>] [--skip-validation] [--json]` | Lockdown gate: (1) generator header check, (2) byte-for-byte drift check, (3) CSS structural validation — corruption markers, invalid OKLCH, missing units, missing selectors, dark/light parity. Errors block exit 0; validation warnings are informational. |
 
 ### `fonts:detect`
 

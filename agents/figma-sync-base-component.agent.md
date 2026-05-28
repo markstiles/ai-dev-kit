@@ -27,4 +27,4 @@ Outputs you must return — a concise summary with these sections:
 Do NOT return raw `get_design_context` payloads, full screenshots, full CVA before/after diffs, or resolved-token tables. Do NOT call other subagents. Only update `phases.baseComponents.completed` / `.failed` for THIS unit via the `vxa design-system:state` CLI — never advance other phases or other components.
 
 Hard rules (forbidden actions):
-- Never write to `.solution/design-system-state.json` directly. Use `npx vxa design-system:state component:complete | component:skip | component:fail` (and never `node --input-type=module` heredocs).
+- Never write to `.solution/design-system-state.json` directly. Use `node "$HOME/.copilot/cli/bin/cli.js" design-system:state component:complete | component:skip | component:fail` (and never `node --input-type=module` heredocs).

@@ -61,11 +61,17 @@ If still missing, stop with: `"No Figma fileKey provided and none found in .solu
 
 ### Step 2 — Resolve the docs directory
 
-1. Search for existing `**/*.instructions.md` files (exclude `node_modules`).
-2. If any are found, use their parent directory.
-3. Otherwise default to `instructions/design-system/`.
+1. Determine the **project root** — the CWD where the sync is being run (NOT `$HOME/.copilot`).
+2. Search for existing `**/*.instructions.md` files **scoped to the project root only**. Explicitly exclude:
+   - `node_modules/`
+   - `$HOME/.copilot/` (the global agent config — these are not project docs)
+   - Any path that resolves outside the project root
+3. If any matching files are found within the project root, use the common parent directory of the first match.
+4. Otherwise default to `<projectRoot>/instructions/design-system/`.
 
-Record as `DOCS_DIR`.
+> **Critical:** The docs directory must always be inside the project workspace. If the resolved path falls outside the project root (e.g. starts with `$HOME/.copilot`), discard it and use the default.
+
+Record as `DOCS_DIR` (absolute path).
 
 ### Step 3 — Read the extraction path from project-config.json
 
@@ -171,8 +177,8 @@ After Path Selection completes, re-read `designSystemExtraction.path` and procee
 
 Run:
 
-```
-vxa design-system:state init \
+```bash
+node "$HOME/.copilot/cli/bin/cli.js" design-system:state init \
   --file-key <fileKey> \
   --extraction-path <A|B> \
   [--export-file <path>]   \
@@ -190,8 +196,8 @@ If the user provided `extractionPath B` (or it was already stored), check that t
 
 ### Step 5 — Mark the phase complete
 
-```
-vxa design-system:state set --phase preflight --status complete
+```bash
+node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase preflight --status complete
 ```
 
 > Snapshot fingerprints (`tokenHash`, `lastFetchHash`) are written by their owning phases (`tokens`, `fetch`) when they run — preflight does not seed them. The orchestrator's dirty-check guards treat missing fingerprints as "never run", which is the correct semantic.

@@ -27,6 +27,12 @@ export interface NormalizeExportCliOptions {
    * heuristic. Pass e.g. ["Color Theming","Color Semantics"] to pin the set.
    */
   themeCollections?: string[];
+  /**
+   * Collection names that are palette/reference collections and should not
+   * generate CSS theme files or emit variables into theme CSS.
+   * e.g. ["Color Theming"]
+   */
+  paletteCollections?: string[];
 }
 
 export function runNormalizeExport(
@@ -71,6 +77,7 @@ export function runNormalizeExport(
     fileKey: options.fileKey,
     fetchedAt: options.fetchedAt,
     themeCollections: options.themeCollections,
+    paletteCollections: options.paletteCollections,
   });
 
   if (options.output) {
@@ -194,6 +201,10 @@ export function registerNormalizeExportCommand(program: Command): void {
       '--theme-collections <names...>',
       'Space-separated collection names allowed to register theme-mode bindings (overrides the default "contains Color" heuristic). e.g. "Color Theming" "Color Semantics"'
     )
+    .option(
+      '--palette-collections <names...>',
+      'Collections that are palette/reference sources — kept for alias resolution but excluded from CSS theme file generation and direct CSS emission. e.g. "Color Theming"'
+    )
     .option('--strict', 'Exit non-zero when warnings are produced (default: warn-only)')
     .action((opts) => {
       try {
@@ -204,6 +215,7 @@ export function registerNormalizeExportCommand(program: Command): void {
           fileKey: opts.fileKey,
           fetchedAt: opts.fetchedAt,
           themeCollections: opts.themeCollections as string[] | undefined,
+          paletteCollections: opts.paletteCollections as string[] | undefined,
         });
 
         if (!opts.output) {
