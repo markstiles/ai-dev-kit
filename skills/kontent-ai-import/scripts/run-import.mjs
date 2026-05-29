@@ -29,6 +29,8 @@ import {
 } from './import-signature.mjs';
 import { createKontentImportClient } from './import-kontent-client.mjs';
 
+const MASTER_LANGUAGE_ID = '00000000-0000-0000-0000-000000000000';
+
 function findPackageRoot(startDir) {
   let currentDir = resolve(startDir);
 
@@ -72,7 +74,7 @@ function printUsage() {
     '  --page-nodes <path>         Path to kontent-ai-page-nodes.json',
     '  --locale <code>             Local locale code, e.g. ie',
     '  --cms-path-prefix <prefix>  Prefix used in page-nodes.json keys, e.g. master',
-    '  --cms-lang-id <uuid>        Kontent.ai language UUID',
+    '  --cms-lang-id <uuid>        Kontent.ai language UUID (optional when site locale map exists)',
     '  --output-dir <dir>          Output directory for import plans',
     '',
     'Input selection (choose one or more):',
@@ -199,7 +201,6 @@ function assertOptions(options) {
     'pageNodesPath',
     'localLangCode',
     'cmsPathPrefix',
-    'cmsLangId',
     'outputDir',
   ];
 
@@ -220,6 +221,42 @@ function assertOptions(options) {
   if (options.limit !== null && (!Number.isInteger(options.limit) || options.limit < 1)) {
     throw new Error('--limit must be a positive integer.');
   }
+}
+
+function loadSystemConfig(siteDir) {
+  const systemPath = join(siteDir, 'kontent-ai-system.json');
+  if (!existsSync(systemPath)) {
+    return null;
+  }
+
+  return JSON.parse(readFileSync(systemPath, 'utf8'));
+}
+
+function resolveCmsLocaleConfig({ systemConfig, localLangCode, cmsLangId }) {
+  const siteLocaleCode = String(localLangCode || '').trim();
+  const languages = systemConfig?.system?.languages || {};
+  const siteLocaleMap = systemConfig?.system?.siteLocaleMap || {};
+  const mapped = siteLocaleMap[siteLocaleCode] || null;
+  const cmsLocaleCode = mapped?.kontentLocaleCode || siteLocaleCode;
+  const resolvedCmsLangId = cmsLangId || mapped?.languageId || languages[cmsLocaleCode] || languages[siteLocaleCode] || null;
+
+  if (mapped?.requiresNewLocale && !resolvedCmsLangId) {
+    throw new Error(
+      `Locale ${siteLocaleCode} maps to Kontent locale ${cmsLocaleCode}, which is marked as requiring a new locale before import.`
+    );
+  }
+
+  if (!resolvedCmsLangId) {
+    throw new Error(
+      `Unable to resolve Kontent language for locale ${siteLocaleCode}. Provide --cms-lang-id or add a siteLocaleMap entry in kontent-ai-system.json.`
+    );
+  }
+
+  return {
+    cmsLangId: resolvedCmsLangId,
+    cmsLocaleCode,
+    requiresNewLocale: Boolean(mapped?.requiresNewLocale),
+  };
 }
 
 function walkHtmlFiles(dirPath) {
@@ -289,6 +326,33 @@ function deriveUrlPath(filePath, baseDir, localLang) {
   if (rel.startsWith(`${prefix}/`)) rel = rel.slice(prefix.length);
   else if (rel === prefix) rel = '/';
   return rel || '/';
+}
+
+function buildSourceLocaleUrlPath(urlPath, localLangCode) {
+  if (!localLangCode) {
+    return urlPath || '/';
+  }
+
+  const safeUrlPath = urlPath || '/';
+  return safeUrlPath === '/'
+    ? `/${localLangCode}/`
+    : `/${localLangCode}${safeUrlPath}`;
+}
+
+function buildKontentUrlPath(urlPath, cmsPathPrefix) {
+  let prefix = String(cmsPathPrefix || '').trim();
+  if (!prefix || prefix === '/') {
+    prefix = '';
+  } else if (!prefix.startsWith('/')) {
+    prefix = `/${prefix}`;
+  }
+
+  const safeUrlPath = urlPath || '/';
+  if (safeUrlPath === '/') {
+    return prefix ? `${prefix}/` : '/';
+  }
+
+  return `${prefix}${safeUrlPath}`;
 }
 
 function findPageNode(path, nodes, cmsPrefix) {
@@ -418,6 +482,66 @@ function toKontentElementValue(fieldRule, extractedValue, targetElementType = nu
   }
 
   return String(extractedValue);
+}
+
+function isImageUrlField(fieldName, fieldRule, targetElement = null) {
+  const combined = [
+    fieldName,
+    fieldRule?.type,
+    fieldRule?.kontentField?.name,
+    targetElement?.name,
+    targetElement?.codename,
+  ].filter(Boolean).join(' ');
+
+  return /image[_\s-]*url/i.test(combined) || String(fieldRule?.type || '').toLowerCase() === 'image_url';
+}
+
+function normaliseImageUrlPath(value, localLangCode) {
+  const rawValue = String(value || '').trim();
+  if (!rawValue) {
+    return null;
+  }
+
+  let relativePath = rawValue;
+  try {
+    if (/^https?:\/\//i.test(rawValue)) {
+      const parsed = new URL(rawValue);
+      relativePath = `${parsed.pathname || ''}${parsed.search || ''}`;
+    }
+  } catch {
+    relativePath = rawValue;
+  }
+
+  if (!relativePath.startsWith('/')) {
+    relativePath = `/${relativePath.replace(/^\/+/, '')}`;
+  }
+
+  const localePrefix = localLangCode ? `/${localLangCode.toLowerCase()}` : null;
+  if (localePrefix) {
+    const lowerPath = relativePath.toLowerCase();
+    if (lowerPath === localePrefix) {
+      relativePath = '/';
+    } else if (lowerPath.startsWith(`${localePrefix}/`)) {
+      relativePath = relativePath.slice(localePrefix.length) || '/';
+    }
+  }
+
+  return relativePath;
+}
+
+function buildImageUrlAssignment({ pageNodeId, sitecoreUrl, kontentAiUrl, componentName, itemId, itemCodename, objectType, fieldName, languageId, imageUrl }) {
+  return {
+    pageId: pageNodeId || null,
+    sitecoreUrl: sitecoreUrl || null,
+    kontentAiUrl: kontentAiUrl || null,
+    sitecoreComponent: componentName || null,
+    objectId: itemId || null,
+    objectCodename: itemCodename || null,
+    objectType: objectType || null,
+    fieldName: fieldName || null,
+    languageId: languageId || null,
+    imageUrl: imageUrl || null,
+  };
 }
 
 function escapeHtml(value) {
@@ -821,7 +945,7 @@ function buildCreateItemOperation(entity, pageCollectionId, source) {
   };
 }
 
-function buildVariantOperation({ componentName, itemId, itemCodename, languageId, elements, source, createVariant }) {
+function buildVariantOperation({ componentName, itemId, itemCodename, languageId, elements, source, createVariant, typeName = null }) {
   return {
     type: createVariant ? 'create-variant' : 'update-variant-elements',
     componentName,
@@ -829,6 +953,7 @@ function buildVariantOperation({ componentName, itemId, itemCodename, languageId
       itemId: itemId || null,
       itemCodename,
       languageId,
+      typeName,
     },
     source,
     elements,
@@ -988,6 +1113,47 @@ async function getAllowedElementsForEntity(entity, match, context) {
   return allowedElements;
 }
 
+async function getVariantStateForLanguage({ itemId, languageId, context, fallbackState = null }) {
+  if (!itemId || !context.kontentClient) {
+    return fallbackState || { exists: false, variant: null, elementMap: {} };
+  }
+
+  if (fallbackState && languageId === context.cmsLangId) {
+    return fallbackState;
+  }
+
+  return context.kontentClient.getLanguageVariant(itemId, languageId);
+}
+
+function buildImageUrlAssignmentFromOperation(operation, resolvedItemId = null) {
+  const assignments = [];
+  for (const element of operation.elements || []) {
+    if (!element.imageTracking || !element.value) {
+      continue;
+    }
+
+    assignments.push(buildImageUrlAssignment({
+      pageNodeId: operation.source?.pageNodeId,
+      sitecoreUrl: operation.source?.sitecoreUrl,
+      kontentAiUrl: operation.source?.kontentAiUrl,
+      componentName: element.componentName || operation.componentName,
+      itemId: resolvedItemId || operation.target?.itemId || null,
+      itemCodename: operation.target?.itemCodename || null,
+      objectType: operation.target?.typeName || null,
+      fieldName: element.fieldName,
+      languageId: operation.target?.languageId || null,
+      imageUrl: element.value,
+    }));
+  }
+  return assignments;
+}
+
+function buildPlannedImageUrlAssignments(plan) {
+  return (plan.operationPlan.operations || []).flatMap((operation) =>
+    buildImageUrlAssignmentFromOperation(operation, operation.target?.itemId || null)
+  );
+}
+
 async function planEntityTree(entity, context, source, pageCollectionId) {
   const operations = [];
   const blockedOperations = [];
@@ -1099,15 +1265,46 @@ async function planEntityTree(entity, context, source, pageCollectionId) {
     }
 
     const variantElement = variantState.elementMap[field.fieldId] || null;
-  const targetElementType = allowedElements?.get(field.fieldId)?.type || null;
-  const extractedValue = toKontentElementValue(field.fieldRule, field.extractedValue, targetElementType);
+    const targetElement = allowedElements?.get(field.fieldId) || null;
+    const targetElementType = targetElement?.type || null;
+    const imageField = isImageUrlField(fieldName, field.fieldRule, targetElement);
+    const extractedValue = imageField
+      ? normaliseImageUrlPath(field.extractedValue, context.localLangCode)
+      : toKontentElementValue(field.fieldRule, field.extractedValue, targetElementType);
     const cmsValue = variantElement?.stringValue ?? null;
     const status = variantState.exists ? classify(extractedValue, cmsValue) : (extractedValue ? 'missing' : 'no-html');
     field.cmsValue = cmsValue;
     field.status = status;
 
+    if (targetElement?.is_non_localizable && !imageField) {
+      field.status = extractedValue ? 'skipped-non-localizable' : 'no-html';
+      continue;
+    }
+
     const mutationMode = chooseMutationMode(entity.onMatch, status);
     if (!mutationMode || extractedValue === null) {
+      continue;
+    }
+
+    let targetLanguageId = context.cmsLangId;
+    let targetVariantState = variantState;
+    let targetVariantElement = variantElement;
+    if (imageField) {
+      targetLanguageId = MASTER_LANGUAGE_ID;
+      targetVariantState = await getVariantStateForLanguage({
+        itemId: reference?.id || match?.item?.id || null,
+        languageId: targetLanguageId,
+        context,
+      });
+      targetVariantElement = targetVariantState.elementMap[field.fieldId] || null;
+      field.cmsValue = targetVariantElement?.stringValue ?? null;
+      field.status = targetVariantState.exists
+        ? classify(extractedValue, field.cmsValue)
+        : (extractedValue ? 'missing' : 'no-html');
+    }
+
+    const targetMutationMode = chooseMutationMode(entity.onMatch, field.status);
+    if (!targetMutationMode || extractedValue === null) {
       continue;
     }
 
@@ -1115,17 +1312,19 @@ async function planEntityTree(entity, context, source, pageCollectionId) {
       elementId: field.fieldId,
       fieldName,
       componentName: entity.componentName,
-      beforeValue: variantElement?.raw ?? null,
+      beforeValue: targetVariantElement?.raw ?? null,
       value: extractedValue,
       valueType: targetElementType === 'rich_text' || field.fieldRule.extract === 'html' ? 'richText' : 'text',
+      targetLanguageId,
+      imageTracking: imageField,
     });
     updateElements.push(summariseFieldMutation({
       entity,
       fieldName,
       field,
-      variantElement,
+      variantElement: targetVariantElement,
       nextValue: extractedValue,
-      action: variantState.exists ? 'upsert-field' : 'set-field',
+      action: targetVariantState.exists ? 'upsert-field' : 'set-field',
     }));
   }
 
@@ -1138,6 +1337,11 @@ async function planEntityTree(entity, context, source, pageCollectionId) {
         fieldId,
         reason: `Linked-items field ${fieldId} is not present on target content type ${entity.kontentType}.`,
       });
+      continue;
+    }
+
+    const targetElement = allowedElements?.get(fieldId) || null;
+    if (targetElement?.is_non_localizable) {
       continue;
     }
 
@@ -1170,15 +1374,38 @@ async function planEntityTree(entity, context, source, pageCollectionId) {
   }
 
   if (mutationElements.length > 0 && context.kontentClient && reference) {
-    operations.push(buildVariantOperation({
-      componentName: entity.componentName,
-      itemId: reference.id || null,
-      itemCodename: reference.codename || entity.codename,
-      languageId: context.cmsLangId,
-      elements: mutationElements,
-      source,
-      createVariant: !variantState.exists,
-    }));
+    const elementsByLanguage = new Map();
+    for (const element of mutationElements) {
+      const targetLanguageId = element.targetLanguageId || context.cmsLangId;
+      const existing = elementsByLanguage.get(targetLanguageId) || [];
+      existing.push(element);
+      elementsByLanguage.set(targetLanguageId, existing);
+    }
+
+    for (const [languageId, elements] of elementsByLanguage.entries()) {
+      const targetVariantState = languageId === context.cmsLangId
+        ? variantState
+        : await getVariantStateForLanguage({
+            itemId: reference.id || match?.item?.id || null,
+            languageId,
+            context,
+          });
+
+      operations.push(buildVariantOperation({
+        componentName: entity.componentName,
+        itemId: reference.id || null,
+        itemCodename: reference.codename || entity.codename,
+        languageId,
+        elements: elements.map((element) => {
+          const nextElement = { ...element };
+          delete nextElement.targetLanguageId;
+          return nextElement;
+        }),
+        source,
+        createVariant: !targetVariantState.exists,
+        typeName: entity.kontentType,
+      }));
+    }
   }
 
   componentResults.push({
@@ -1240,6 +1467,7 @@ function writeReportArtifacts(plan, htmlBaseDir, outputDir) {
   lines.push(`| **Page URL** | \`${plan.urlPath}\` |`);
   lines.push(`| **HTML File** | \`${plan.htmlFile}\` |`);
   lines.push(`| **Node ID** | \`${plan.pageNodeMatch?.nodeId ?? 'not found'}\` |`);
+  lines.push(`| **Language Code** | \`${plan.cmsLocaleCode || plan.localLangCode || 'unknown'}\` |`);
   lines.push(`| **Language ID** | \`${plan.cmsLangId}\` |`);
   lines.push(`| **CMS Fetch** | ${plan.cmsAvailable ? '✅ Live' : '⚪ Limited'} |`);
   lines.push(`| **Planned Operations** | ${plan.operationPlan.operations.length} |`);
@@ -1340,6 +1568,17 @@ function writeChangeLog(outputDir, changeLog) {
   return changeLogPath;
 }
 
+function writeImageUrlAssignments(outputDir, imageUrlAssignments) {
+  if (!existsSync(outputDir)) mkdirSync(outputDir, { recursive: true });
+  const imageAssignmentsPath = join(outputDir, 'image-url-assignments.json');
+  writeFileSync(imageAssignmentsPath, JSON.stringify({
+    generatedAt: new Date().toISOString(),
+    total: imageUrlAssignments.length,
+    items: imageUrlAssignments,
+  }, null, 2), 'utf8');
+  return imageAssignmentsPath;
+}
+
 async function executePlan(plan, context) {
   if ((plan.operationPlan.operations || []).length === 0) {
     return { executed: false, status: 'skipped', message: 'No safe update operations to apply.', operations: [], blockedOperations: [] };
@@ -1348,6 +1587,7 @@ async function executePlan(plan, context) {
   const appliedAt = new Date().toISOString();
   const appliedOperations = [];
   const blockedOperations = [];
+  const imageUrlAssignments = [];
   const runtimeItemIds = new Map();
 
   async function applyVariantUpsert(operation, resolvedItemId) {
@@ -1382,6 +1622,7 @@ async function executePlan(plan, context) {
             },
           },
         });
+        imageUrlAssignments.push(...buildImageUrlAssignmentFromOperation(operation, resolvedItemId));
         continue;
       }
 
@@ -1466,6 +1707,7 @@ async function executePlan(plan, context) {
       : `Applied ${appliedOperations.length} operation(s).`,
     operations: appliedOperations,
     blockedOperations,
+    imageUrlAssignments,
   };
 }
 
@@ -1474,6 +1716,8 @@ async function buildPlanForFile(htmlFile, context) {
   const root = parse(htmlContent);
   const urlPath = deriveUrlPath(htmlFile, context.htmlBaseDir, context.localLangCode);
   const pageNodeMatch = findPageNode(urlPath, context.pageNodes, context.cmsPathPrefix);
+  const sourceSitecoreUrl = buildSourceLocaleUrlPath(urlPath, context.localLangCode);
+  const kontentAiUrl = pageNodeMatch?.matchedPath || buildKontentUrlPath(urlPath, context.cmsPathPrefix);
   const foundComponents = collectMappedComponents(root, context.componentMappings, context.ignoreComponents);
   const pageVariantContext = await getPageVariantContext(pageNodeMatch, context);
 
@@ -1510,7 +1754,13 @@ async function buildPlanForFile(htmlFile, context) {
   const pageCollectionId = pageVariantContext.pageItem?.collection?.id || null;
 
   for (const entity of entityTrees) {
-    const entityPlan = await planEntityTree(entity, context, { htmlFile, urlPath }, pageCollectionId);
+    const entityPlan = await planEntityTree(entity, context, {
+      htmlFile,
+      urlPath,
+      pageNodeId: pageNodeMatch?.nodeId || null,
+      sitecoreUrl: sourceSitecoreUrl,
+      kontentAiUrl,
+    }, pageCollectionId);
     operationPlan.operations.push(...entityPlan.operations);
     operationPlan.updateElements.push(...entityPlan.updateElements);
     operationPlan.blockedOperations.push(...entityPlan.blockedOperations);
@@ -1544,8 +1794,15 @@ async function buildPlanForFile(htmlFile, context) {
           value: mergedRefs,
           valueType: 'linkedItems',
         }],
-        source: { htmlFile, urlPath },
+        source: {
+          htmlFile,
+          urlPath,
+          pageNodeId: pageNodeMatch?.nodeId || null,
+          sitecoreUrl: sourceSitecoreUrl,
+          kontentAiUrl,
+        },
         createVariant: false,
+        typeName: pageVariantContext.pageItem?.type?.name || 'page_node',
       }));
       operationPlan.updateElements.push({
         elementId: fieldId,
@@ -1573,11 +1830,14 @@ async function buildPlanForFile(htmlFile, context) {
     generatedAt: new Date().toISOString(),
     htmlFile,
     urlPath,
+    localLangCode: context.localLangCode,
+    cmsLocaleCode: context.cmsLocaleCode,
     cmsLangId: context.cmsLangId,
     pageNodeMatch,
     cmsAvailable: pageVariantContext.cmsAvailable,
     cmsFetchNote: pageVariantContext.cmsFetchNote,
     componentResults,
+    imageUrlAssignments: [],
     operationPlan,
     execution: {
       mode: context.execute ? 'execute' : 'plan',
@@ -1615,6 +1875,12 @@ async function main() {
   const analyzerRules = JSON.parse(readFileSync(options.analyzerRulesPath, 'utf8'));
   const pageNodes = JSON.parse(readFileSync(options.pageNodesPath, 'utf8'));
   const htmlFiles = resolveHtmlFiles(options);
+  const systemConfig = loadSystemConfig(siteDir);
+  const cmsLocaleConfig = resolveCmsLocaleConfig({
+    systemConfig,
+    localLangCode: options.localLangCode,
+    cmsLangId: options.cmsLangId,
+  });
 
   if (htmlFiles.length === 0) {
     throw new Error('No HTML files were resolved from the provided input selection.');
@@ -1624,7 +1890,8 @@ async function main() {
     analyzerRules,
     allowUpdates: options.allowUpdates,
     allowedElementsByTypeId: new Map(),
-    cmsLangId: options.cmsLangId,
+    cmsLangId: cmsLocaleConfig.cmsLangId,
+    cmsLocaleCode: cmsLocaleConfig.cmsLocaleCode,
     cmsPathPrefix: options.cmsPathPrefix,
     componentMappings: analyzerRules.componentMappings || {},
     credentials,
@@ -1642,9 +1909,11 @@ async function main() {
   };
 
   const results = [];
+  const allImageUrlAssignments = [];
   const batchId = `import-${new Date().toISOString().replace(/[:.]/g, '-')}`;
   for (const htmlFile of htmlFiles) {
     const plan = await buildPlanForFile(htmlFile, context);
+    plan.imageUrlAssignments = buildPlannedImageUrlAssignments(plan);
     let executionResult = { executed: false, status: 'planned', message: 'Plan only. No live write attempted.' };
     const plannedOperations = buildPlannedOperations(plan).map((operation, index) => ({
       id: `${plan.pageNodeMatch?.nodeId || 'unresolved'}:${plan.cmsLangId}:planned:${index + 1}`,
@@ -1659,12 +1928,18 @@ async function main() {
       }
     }
 
+    const imageUrlAssignments = options.execute
+      ? (executionResult.imageUrlAssignments || [])
+      : (plan.imageUrlAssignments || []);
+    allImageUrlAssignments.push(...imageUrlAssignments);
+
     plan.execution.result = executionResult;
     const artifacts = writeReportArtifacts(plan, context.htmlBaseDir, resolve(options.outputDir));
     results.push({
       htmlFile,
       urlPath: plan.urlPath,
       pageNodeId: plan.pageNodeMatch?.nodeId || null,
+      languageCode: plan.cmsLocaleCode,
       languageId: plan.cmsLangId,
       updateCount: plan.operationPlan.updateElements.length,
       blockedCount: plan.operationPlan.blockedOperations.length,
@@ -1674,6 +1949,7 @@ async function main() {
       blockedOperations: plan.operationPlan.blockedOperations,
       plannedOperations,
       appliedOperations: executionResult.operations || [],
+      imageUrlAssignments,
     });
 
     console.log(`✅ Import plan: ${artifacts.markdownPath}`);
@@ -1684,28 +1960,39 @@ async function main() {
     generatedAt: new Date().toISOString(),
     batchId,
     mode: options.execute ? 'execute' : 'plan',
+    sourceLocaleCode: context.localLangCode,
+    targetLocaleCode: context.cmsLocaleCode,
+    targetLanguageId: context.cmsLangId,
     createPolicy: context.kontentClient ? 'create-or-upsert' : 'disabled-without-credentials',
     totalFiles: results.length,
     totals: {
       updates: results.reduce((sum, item) => sum + item.updateCount, 0),
       blocked: results.reduce((sum, item) => sum + item.blockedCount, 0),
+      imageUrlAssignments: allImageUrlAssignments.length,
     },
+    imageUrlAssignments: allImageUrlAssignments,
     files: results,
   };
 
   const summaryPath = writeBatchSummary(resolve(options.outputDir), summary);
+  const imageAssignmentsPath = writeImageUrlAssignments(resolve(options.outputDir), allImageUrlAssignments);
   const changeLog = {
     schemaVersion: '1.0',
     kind: 'kontent-ai-import-change-log',
     generatedAt: summary.generatedAt,
     batchId,
     mode: summary.mode,
+    sourceLocaleCode: summary.sourceLocaleCode,
+    targetLocaleCode: summary.targetLocaleCode,
+    targetLanguageId: summary.targetLanguageId,
     environmentId: credentials?.environmentId || null,
     createPolicy: summary.createPolicy,
+    imageUrlAssignments: allImageUrlAssignments,
     files: results.map((result) => ({
       htmlFile: result.htmlFile,
       urlPath: result.urlPath,
       pageNodeId: result.pageNodeId,
+      languageCode: result.languageCode,
       languageId: result.languageId,
       executionStatus: result.executionStatus,
       markdownPath: result.markdownPath,
@@ -1713,10 +2000,12 @@ async function main() {
       blockedOperations: result.blockedOperations,
       plannedOperations: result.plannedOperations,
       appliedOperations: result.appliedOperations,
+      imageUrlAssignments: result.imageUrlAssignments,
     })),
   };
   const changeLogPath = writeChangeLog(resolve(options.outputDir), changeLog);
   console.log(`📄 Batch summary: ${summaryPath}`);
+  console.log(`🖼️ Image assignments: ${imageAssignmentsPath}`);
   console.log(`🧾 Change log: ${changeLogPath}`);
 }
 

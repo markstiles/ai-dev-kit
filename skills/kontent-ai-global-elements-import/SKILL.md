@@ -24,6 +24,7 @@ The intent is:
   - `C:/Users/mark.stiles/.copilot/skills/kontent-ai-global-elements-import/scripts/run-global-elements-alignment.mjs`
   - `C:/Users/mark.stiles/.copilot/skills/kontent-ai-global-elements-import/scripts/run-global-elements-alignment-all.mjs`
   - `C:/Users/mark.stiles/.copilot/skills/kontent-ai-global-elements-import/scripts/plan-global-elements-import.mjs`
+  - `C:/Users/mark.stiles/.copilot/skills/kontent-ai-global-elements-import/scripts/run-global-elements-import.mjs`
 - Initial target items:
   - Header: `999ea2c5-fdc3-4fc8-a89a-c7d1917c5692`
   - Footer: `d363ecc5-06e8-40bf-b1ea-0cf80f51f2fe`
@@ -40,6 +41,8 @@ All scripts created for the FOREX.com header/footer workflow belong to this skil
   - Multi-locale entrypoint that runs the same discovery flow for every locale with an exported sample page.
 - `plan-global-elements-import.mjs`
   - Generates the ordered-slot import-plan JSON used to review create/update/unused-slot operations before any live write path is built.
+- `run-global-elements-import.mjs`
+  - Executes the reviewed global-elements plan, writes a dry-run or live execution log, retries published variants by requesting a new version when permissions allow it, and records blocked operations when the key cannot update a protected item.
 
 Do not treat these scripts as generic migration utilities. They are part of the `kontent-ai-global-elements-import` skill and should evolve with this skill's workflow and assumptions.
 
@@ -53,6 +56,15 @@ The scripts now live inside the shared skill folder and operate against a migrat
 - If the source has more items than Kontent, create new child items for overflow during the import phase.
 - Value mismatches across locales are acceptable; ordering and slot coverage are the primary concern.
 - `<head>` metadata should be inspected during discovery, but should only be imported into header/footer if a real target structure exists there.
+
+## FOREX Header And Footer Rules
+
+- The working field inventory and selector guidance for FOREX global elements now lives in `.solution/migrations/forex-com/kontent-ai-global-elements-mapping.json` under `requirements`.
+- Header imports are not a single flat ordered-link fill. The header nested field contains a mixed tree of disclaimers, direct links, logos, umbrella links, and numbered mega menu link groups.
+- Footer imports are locale-sensitive. The field inventory is fixed, but selectors must be audited per locale homepage because the footer markup varies by locale.
+- Some header/footer entities are intentionally ignored. These exclusions must remain explicit in the mapping instead of being inferred from missing matches.
+- Some entities are seeded from the master item and then localized by changing only the allowed fields, such as locale-sensitive URLs on shared logos.
+- The live importer must preserve a rollback-safe log for every create, update, inserted child reference, and blocked operation.
 
 ## Workflow
 

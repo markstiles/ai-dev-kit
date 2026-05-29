@@ -56,6 +56,8 @@ For the current Forex workflow, the import is intentionally cross-locale:
 - target Kontent locale: `en-SG`
 - target language id: `b114b027-f8ad-49b2-91e1-a0279dd265c7`
 
+When `.solution/migrations/<site>/kontent-ai-system.json` contains `system.siteLocaleMap`, the importer resolves the Kontent locale and language id from `--locale`. In that setup, `--cms-lang-id` is optional and mainly useful as an override for debugging or incomplete config.
+
 ## Usage
 
 ### Single page import preview
@@ -67,7 +69,6 @@ node "$HOME/.copilot/skills/kontent-ai-import/scripts/run-import.mjs" \
   --page-nodes .solution/migrations/forex-com/kontent-ai-page-nodes.json \
   --locale en-us \
   --cms-path-prefix master \
-  --cms-lang-id 00000000-0000-0000-0000-000000000000 \
   --output-dir .solution/migrations/forex-com/locales/en-us/import-tests
 ```
 
@@ -80,7 +81,6 @@ node "$HOME/.copilot/skills/kontent-ai-import/scripts/run-import.mjs" \
   --page-nodes .solution/migrations/forex-com/kontent-ai-page-nodes.json \
   --locale en-us \
   --cms-path-prefix master \
-  --cms-lang-id 00000000-0000-0000-0000-000000000000 \
   --output-dir .solution/migrations/forex-com/locales/en-us/import-tests
 ```
 
@@ -93,7 +93,6 @@ node "$HOME/.copilot/skills/kontent-ai-import/scripts/run-import.mjs" \
   --page-nodes .solution/migrations/forex-com/kontent-ai-page-nodes.json \
   --locale en-us \
   --cms-path-prefix master \
-  --cms-lang-id 00000000-0000-0000-0000-000000000000 \
   --output-dir .solution/migrations/forex-com/locales/en-us/import-tests
 ```
 
@@ -106,7 +105,6 @@ node "$HOME/.copilot/skills/kontent-ai-import/scripts/run-import.mjs" \
   --page-nodes .solution/migrations/forex-com/kontent-ai-page-nodes.json \
   --locale en-us \
   --cms-path-prefix master \
-  --cms-lang-id 00000000-0000-0000-0000-000000000000 \
   --output-dir .solution/migrations/forex-com/locales/en-us/import-tests \
   --execute \
   --allow-updates
@@ -121,7 +119,6 @@ node "c:\Users\mark.stiles\.copilot\skills\kontent-ai-import\scripts\run-import.
   --page-nodes ".solution/migrations/forex-com/kontent-ai-page-nodes.json" `
   --locale "en-us" `
   --cms-path-prefix "master" `
-  --cms-lang-id "b114b027-f8ad-49b2-91e1-a0279dd265c7" `
   --output-dir ".solution/migrations/forex-com/locales/en-sg-live-test-20/import-tests" `
   --execute `
   --allow-updates
@@ -136,7 +133,6 @@ node "c:\Users\mark.stiles\.copilot\skills\kontent-ai-import\scripts\run-import.
   --page-nodes ".solution/migrations/forex-com/kontent-ai-page-nodes.json" `
   --locale "en-us" `
   --cms-path-prefix "master" `
-  --cms-lang-id "b114b027-f8ad-49b2-91e1-a0279dd265c7" `
   --output-dir ".solution/migrations/forex-com/locales/en-sg-live-test-23/import-tests" `
   --execute `
   --allow-updates
@@ -157,7 +153,7 @@ Do not use the live flags until the generated plans have been reviewed. The scri
 | `--page-nodes` | Path to `kontent-ai-page-nodes.json` | `kontent-ai-page-nodes.json` |
 | `--locale` | Local locale code matching the crawled folder | `en-us` |
 | `--cms-path-prefix` | Path prefix used in `kontent-ai-page-nodes.json` keys | `master` |
-| `--cms-lang-id` | Kontent.ai language UUID for the target variant | `00000000-0000-0000-0000-000000000000` |
+| `--cms-lang-id` | Optional override for the target Kontent language UUID when locale mapping is unavailable or needs to be bypassed | `00000000-0000-0000-0000-000000000000` |
 | `--output-dir` | Directory where import plans are written | `locales/en-us/import-tests` |
 | `--limit` | Optional max file count for a batch run | `10` |
 | `--execute` | Applies planned create/upsert/link writes | `--execute` |
@@ -183,6 +179,7 @@ Each batch writes:
 Each report contains:
 
 - page metadata and matched page node information
+- resolved source locale and target Kontent locale metadata
 - proposed extracted values from HTML
 - live CMS values when credentials are available
 - field-level status showing the expected import outcome
@@ -194,6 +191,7 @@ The batch change log contains:
 
 - file-level planned operations
 - file-level applied operations for executed runs
+- resolved locale code plus target language id for each file
 - target item/language identifiers
 - previous values for updated elements so rollback can restore them
 

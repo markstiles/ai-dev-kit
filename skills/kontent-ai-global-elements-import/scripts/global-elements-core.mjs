@@ -1,7 +1,7 @@
 import './load-env.mjs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
-import { join, resolve } from 'path';
+import { dirname, join, resolve } from 'path';
 
 const ENVIRONMENT_ID = process.env.KONTENT_ENVIRONMENT_ID;
 const API_KEY = process.env.KONTENT_API_KEY;
@@ -73,6 +73,11 @@ function loadDependencies(siteRoot) {
 
   dependencyCache.set(siteRoot, dependencies);
   return dependencies;
+}
+
+function buildIgnoredNameSet(mapping, scope) {
+  const names = mapping?.requirements?.[scope]?.ignore || [];
+  return new Set(Array.isArray(names) ? names : []);
 }
 
 function createClient(siteRoot) {
@@ -169,6 +174,151 @@ function extractOrderedImages($, containerSelector, itemSelector) {
   return images;
 }
 
+function extractFirstText($, selector) {
+  if (!selector) return '';
+  const element = $(selector).first();
+  return element.length ? normaliseText(element.text()) : '';
+}
+
+function extractFirstHtml($, selector) {
+  if (!selector) return '';
+  const element = $(selector).first();
+  return element.length ? normaliseText(element.html()) : '';
+}
+
+function extractFirstLink($, selector) {
+  if (!selector) return null;
+  const container = $(selector).first();
+  if (!container.length) return null;
+
+  const anchor = container.is('a') ? container : container.find('a').first();
+  if (!anchor.length) return null;
+  const link = extractLinkFromElement($, anchor);
+  return link.label || link.href || link.imageSrc ? link : null;
+}
+
+function extractLinks($, selector) {
+  if (!selector) return [];
+  const links = [];
+  $(selector)
+    .find('a')
+    .each((_, element) => {
+      const link = extractLinkFromElement($, element);
+      if (link.label || link.href || link.imageSrc) {
+        links.push(link);
+      }
+    });
+  return links;
+}
+
+function extractLinksBySelector($, selector) {
+  if (!selector) return [];
+  const links = [];
+  $(selector).each((_, element) => {
+    const node = $(element);
+    if (node.is('a')) {
+      const link = extractLinkFromElement($, element);
+      if (link.label || link.href || link.imageSrc) {
+        links.push(link);
+      }
+      return;
+    }
+
+    node.find('a').each((__, linkElement) => {
+      const link = extractLinkFromElement($, linkElement);
+      if (link.label || link.href || link.imageSrc) {
+        links.push(link);
+      }
+    });
+  });
+  return links;
+}
+
+function mergeDistinctLinks(...groups) {
+  const merged = [];
+  const seen = new Set();
+
+  for (const group of groups) {
+    for (const link of asArray(group)) {
+      const key = [
+        normaliseComparisonKey(link?.label || link?.gtmName),
+        normaliseComparisonKey(link?.href),
+        normaliseComparisonKey(link?.imageSrc),
+      ].join('|');
+
+      if (!key || seen.has(key)) {
+        continue;
+      }
+
+      seen.add(key);
+      merged.push(link);
+    }
+  }
+
+  return merged;
+}
+
+function normaliseComparisonKey(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function slugifyValue(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'item';
+}
+
+function filterIgnoredLinks(links, ignoredLabels = []) {
+  const ignored = new Set(ignoredLabels.map((label) => normaliseComparisonKey(label)));
+  return links.filter((link) => {
+    const key = normaliseComparisonKey(link.label || link.gtmName);
+    return key && !ignored.has(key);
+  });
+}
+
+function countRecursiveLinks(group) {
+  const iconLinks = Array.isArray(group?.iconLinks) ? group.iconLinks.length : 0;
+  const directLinks = Array.isArray(group?.links) ? group.links.length : 0;
+  const promoLinks = Array.isArray(group?.promoLinks) ? group.promoLinks.length : 0;
+  const subgroups = Array.isArray(group?.subgroups) ? group.subgroups : [];
+  return iconLinks + directLinks + promoLinks + subgroups.reduce((sum, child) => sum + countRecursiveLinks(child), 0);
+}
+
+function extractNestedNavigationGroup($, element) {
+  const group = $(element);
+  const titleAnchor = group.children('.stx-megamenu__inner-title').find('a').first();
+  const title = normaliseText(titleAnchor.length ? titleAnchor.text() : group.children('.stx-megamenu__inner-title').text());
+
+  const links = [];
+  group.children('.stx-megamenu__item--nested').each((_, linkElement) => {
+    const anchor = $(linkElement).find('a').first();
+    if (!anchor.length) return;
+    const link = extractLinkFromElement($, anchor);
+    if (link.label || link.href || link.imageSrc) {
+      links.push(link);
+    }
+  });
+
+  const subgroups = [];
+  group.children('.stx-megamenu__submenu--nested').each((_, subgroupElement) => {
+    const child = extractNestedNavigationGroup($, subgroupElement);
+    if (child.title || child.links.length > 0 || child.subgroups.length > 0) {
+      subgroups.push(child);
+    }
+  });
+
+  return {
+    title,
+    links,
+    subgroups,
+    totalLinks: countRecursiveLinks({ links, subgroups }),
+  };
+}
+
 function extractNavigationGroups($, containerSelector) {
   const groups = [];
   $(containerSelector).each((_, element) => {
@@ -176,32 +326,36 @@ function extractNavigationGroups($, containerSelector) {
     const title = normaliseText(group.children('label').first().text());
     if (!title) return;
 
-    const promoLinks = [];
+    const iconLinks = [];
     group.find('.stx-main--megamenu__inner_iconlinks a').each((__, linkElement) => {
-      promoLinks.push(extractLinkFromElement($, linkElement));
+      const link = extractLinkFromElement($, linkElement);
+      if (link.label || link.href || link.imageSrc) {
+        iconLinks.push(link);
+      }
     });
 
     const subgroups = [];
-    group.find('.stx-megamenu__submenu--nested').each((__, subgroupElement) => {
-      const subgroup = $(subgroupElement);
-      const subgroupTitle = normaliseText(
-        subgroup.find('.stx-megamenu__inner-title').first().text()
-      );
-      const links = [];
-      subgroup.find('.stx-megamenu__item--nested a').each((___, linkElement) => {
-        links.push(extractLinkFromElement($, linkElement));
-      });
-      if (subgroupTitle || links.length > 0) {
-        subgroups.push({ title: subgroupTitle, links });
+    group.find('.stx-megamenu__submenu-container > .stx-megamenu__submenu--nested').each((__, subgroupElement) => {
+      const child = extractNestedNavigationGroup($, subgroupElement);
+      if (child.title || child.links.length > 0 || child.subgroups.length > 0) {
+        subgroups.push(child);
+      }
+    });
+
+    const promoLinks = [];
+    group.find('.stx-megamenu__marketing-image-link a, a.stx-megamenu__marketing-image-link').each((__, linkElement) => {
+      const link = extractLinkFromElement($, linkElement);
+      if (link.label || link.href || link.imageSrc) {
+        promoLinks.push(link);
       }
     });
 
     groups.push({
       title,
+      iconLinks,
       promoLinks,
       subgroups,
-      totalLinks:
-        promoLinks.length + subgroups.reduce((sum, subgroup) => sum + subgroup.links.length, 0),
+      totalLinks: countRecursiveLinks({ iconLinks, promoLinks, subgroups }),
     });
   });
   return groups;
@@ -318,20 +472,55 @@ function slugToLabel(value) {
     .join(' ');
 }
 
+function resolveLocaleInfo(context, siteLocaleCode) {
+  const localeCode = String(siteLocaleCode || '').trim();
+  const systemConfig = context.system?.system || {};
+  const siteLocaleMap = systemConfig.siteLocaleMap || {};
+  const languages = systemConfig.languages || {};
+  const mapped = siteLocaleMap[localeCode] || null;
+  const kontentLocaleCode = mapped?.kontentLocaleCode || localeCode;
+  const languageId = mapped?.languageId || languages[kontentLocaleCode] || languages[localeCode] || null;
+
+  return {
+    siteLocaleCode: localeCode,
+    kontentLocaleCode,
+    languageId,
+    requiresNewLocale: Boolean(mapped?.requiresNewLocale),
+  };
+}
+
+function getConfiguredSiteLocaleCodes(context) {
+  const configured = Object.keys(context.system?.system?.siteLocaleMap || {});
+  if (configured.length > 0) {
+    return configured.sort();
+  }
+
+  return Object.keys(context.system?.system?.languages || {}).sort();
+}
+
 function resolveSampleConfig(context, options = {}) {
   const localeCode = options.locale || context.mapping.locale;
-  const localeInfo = context.system.system.languages[localeCode];
-  if (!localeInfo) {
+  const localeInfo = resolveLocaleInfo(context, localeCode);
+  if (localeInfo.requiresNewLocale && !localeInfo.languageId) {
+    throw new Error(
+      `Locale ${localeCode} maps to Kontent locale ${localeInfo.kontentLocaleCode}, which is marked as requiring a new locale before import.`
+    );
+  }
+
+  if (!localeInfo.languageId) {
     throw new Error(`Unknown locale code: ${localeCode}`);
   }
 
-  const mappedSample = context.mapping.samplePages?.[localeCode] || context.mapping.samplePage || {};
-  const htmlRelativePath = options.html || mappedSample.htmlFile || `locales/${localeCode}/html/about-us.html`;
-  const pageNodeId = options.pageNodeId || mappedSample.pageNodeId || context.mapping.samplePage?.pageNodeId;
+  const mappedSample = context.mapping.samplePages?.[localeCode] || {};
+  const fallbackSample = context.mapping.samplePage || {};
+  const detectedSample = resolveAuditHtmlFile(context, localeCode);
+  const htmlRelativePath = options.html || mappedSample.htmlFile || detectedSample?.htmlFile || `locales/${localeCode}/html/about-us.html`;
+  const pageNodeId = options.pageNodeId || mappedSample.pageNodeId || fallbackSample.pageNodeId;
 
   return {
     localeCode,
-    localeId: localeInfo,
+    cmsLocaleCode: localeInfo.kontentLocaleCode,
+    localeId: localeInfo.languageId,
     sample: {
       htmlFile: htmlRelativePath,
       pageNodeId,
@@ -345,12 +534,20 @@ function resolveSampleConfig(context, options = {}) {
 async function createRuntime(context, config) {
   const client = createClient(context.siteRoot);
   const cache = new Map();
+  const ignoredHeaderNames = buildIgnoredNameSet(context.mapping, 'header');
 
   async function fetchItem(itemId) {
     if (cache.has(itemId)) return cache.get(itemId);
 
     const promise = (async () => {
       const itemResponse = await client.viewContentItem().byItemId(itemId).toPromise();
+      if (ignoredHeaderNames.has(itemResponse.data?.name)) {
+        return {
+          item: itemResponse.data,
+          variant: { item: { id: itemId }, elements: [] },
+        };
+      }
+
       let variantResponse;
 
       try {
@@ -490,16 +687,18 @@ async function createRuntime(context, config) {
 }
 
 function classifyHeaderTarget(headerTarget) {
+  const ignoredNames = new Set(Array.isArray(headerTarget.ignoreNames) ? headerTarget.ignoreNames : []);
+  const visibleNested = headerTarget.nested.filter((item) => !ignoredNames.has(item.name));
   return {
-    disclaimers: headerTarget.nested.filter(
+    disclaimers: visibleNested.filter(
       (item) =>
         (item.type === 'Text - rich' || item.type === 'Text - plain') && /disclaimer/i.test(item.name)
     ),
-    orderedLinkSlots: headerTarget.nested.filter((item) => item.type === 'Link'),
-    logoGroups: headerTarget.nested.filter(
+    orderedLinkSlots: visibleNested.filter((item) => item.type === 'Link'),
+    logoGroups: visibleNested.filter(
       (item) => item.type === 'Link Group' && /^Header logo/i.test(item.name)
     ),
-    primaryNavigationGroups: headerTarget.nested.filter(
+    primaryNavigationGroups: visibleNested.filter(
       (item) => item.type === 'Link Group' && !/^Header logo/i.test(item.name)
     ),
   };
@@ -538,13 +737,14 @@ function orderedComparison(label, htmlItems, targetItems, toHtmlSummary, toTarge
   return { label, htmlCount, targetCount, filled, overflow, unused, pairings, htmlItems, targetItems };
 }
 
-function buildMarkdown({ mapping, localeCode, headResults, headerResults, footerResults, sample }) {
+function buildMarkdown({ mapping, localeCode, cmsLocaleCode, headResults, headerResults, footerResults, sample }) {
   const lines = [];
   lines.push('# Global Elements Alignment Report');
   lines.push('');
   lines.push(`- Sample HTML: \`${sample.htmlFile}\``);
   lines.push(`- Guide page node: \`${sample.pageNodeId || '(not set)'}\``);
   lines.push(`- Locale: \`${localeCode}\``);
+  lines.push(`- Kontent locale: \`${cmsLocaleCode || localeCode}\``);
   lines.push(`- Header target: \`${mapping.targets.header.itemId}\``);
   lines.push(`- Footer target: \`${mapping.targets.footer.itemId}\``);
   lines.push('');
@@ -571,6 +771,13 @@ function buildMarkdown({ mapping, localeCode, headResults, headerResults, footer
       lines.push(`  - Slot ${pairing.slot}: HTML \`${pairing.html}\` -> Kontent \`${pairing.target}\``);
     }
   }
+  if (Array.isArray(headerResults.fieldAware) && headerResults.fieldAware.length > 0) {
+    lines.push('');
+    lines.push('### Field-aware planning');
+    for (const group of headerResults.fieldAware) {
+      lines.push(`- **${group.sectionName}**: ${group.operations.length} planned operation(s)`);
+    }
+  }
   lines.push('');
   lines.push('## Footer Discovery');
   lines.push('');
@@ -578,6 +785,17 @@ function buildMarkdown({ mapping, localeCode, headResults, headerResults, footer
     lines.push(`- **${result.label}**: html=${result.htmlCount}, kontent=${result.targetCount}, fill=${result.filled}, overflow-create=${result.overflow}, unused-slots=${result.unused}`);
     for (const pairing of result.pairings.slice(0, 8)) {
       lines.push(`  - Slot ${pairing.slot}: HTML \`${pairing.html}\` -> Kontent \`${pairing.target}\``);
+    }
+  }
+  if (footerResults.selectorAudit?.sections?.length) {
+    lines.push('');
+    lines.push('### Footer selector audit');
+    for (const section of footerResults.selectorAudit.sections) {
+      const selectors = section.matches
+        .filter((match) => match.count > 0)
+        .map((match) => `${match.selector} (${match.count})`)
+        .join('; ');
+      lines.push(`- **${section.name}**: ${selectors || 'no selector candidates matched'}`);
     }
   }
   lines.push('');
@@ -626,7 +844,19 @@ function createOperationGroup(groupName, sectionName, result) {
   return { groupName, sectionName, operations };
 }
 
-function buildImportPlan({ mapping, localeCode, sample, headResults, headerResults, footerResults }) {
+function findHeaderDirectFieldRule(requirements, name) {
+  return requirements?.directFields?.find((field) => field?.name === name) || null;
+}
+
+function getRuleSelector(rule, fallback) {
+  return rule?.selector || fallback;
+}
+
+function getRuleItemSelector(rule, fallback) {
+  return rule?.propertySelectors?.itemSelector || fallback;
+}
+
+function buildImportPlan({ mapping, localeCode, cmsLocaleCode, sample, headResults, headerResults, footerResults }) {
   const groups = [];
 
   groups.push({
@@ -651,11 +881,28 @@ function buildImportPlan({ mapping, localeCode, sample, headResults, headerResul
     })),
   });
 
-  for (const result of headerResults.ordered) {
+  const headerPlanGroups = Array.isArray(headerResults.fieldAware) && headerResults.fieldAware.length > 0
+    ? headerResults.fieldAware
+    : headerResults.ordered.map((result) => ({
+        groupName: `header-${result.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        targetItemId: mapping.targets.header.itemId,
+        ...createOperationGroup('header', result.label, result),
+      }));
+
+  for (const group of headerPlanGroups) {
+    groups.push(group);
+  }
+
+  if (footerResults.selectorAudit?.sections?.length) {
     groups.push({
-      groupName: `header-${result.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-      targetItemId: mapping.targets.header.itemId,
-      ...createOperationGroup('header', result.label, result),
+      groupName: 'footer-selector-audit',
+      targetItemId: mapping.targets.footer.itemId,
+      operations: footerResults.selectorAudit.sections.map((section) => ({
+        action: 'report-only',
+        field: section.name,
+        value: section.matches.filter((match) => match.count > 0).map((match) => ({ selector: match.selector, count: match.count })),
+        note: section.htmlFile,
+      })),
     });
   }
 
@@ -672,11 +919,621 @@ function buildImportPlan({ mapping, localeCode, sample, headResults, headerResul
     generatedAt: new Date().toISOString(),
     site: mapping.site,
     locale: localeCode,
+    kontentLocale: cmsLocaleCode || localeCode,
     sample,
     strategy: 'ordered-slot-fill',
     targets: mapping.targets,
     groups,
   };
+}
+
+function buildHeaderFieldAwareGroups({ mapping, $, headerTarget }) {
+  const requirements = mapping.requirements?.header;
+  if (!requirements) {
+    return [];
+  }
+
+  const groups = [];
+  const usedTargetIds = new Set();
+
+  const findTargetLink = (matcher) => {
+    const match = headerTarget.orderedLinkSlots.find(
+      (item) => !usedTargetIds.has(item.id) && matcher(item)
+    );
+    if (match) {
+      usedTargetIds.add(match.id);
+    }
+    return match || null;
+  };
+
+  const findPrimaryNavigationGroup = (matcher) =>
+    headerTarget.primaryNavigationGroups.find((item) => matcher(item)) || null;
+
+  const richDisclaimer = headerTarget.disclaimers.find((item) => item.type === 'Text - rich') || null;
+  const plainDisclaimer = headerTarget.disclaimers.find((item) => item.type === 'Text - plain') || null;
+
+  const directTextFields = [
+    {
+      name: 'Header alert disclaimer - CFD risk warning',
+      sourceValue: extractFirstHtml($, '.field-bannercaptiondesktop'),
+      target: richDisclaimer,
+    },
+    {
+      name: 'Header alert disclaimer - CFD risk warning short',
+      sourceValue: extractFirstText($, '.field-bannercaptionmobile'),
+      target: plainDisclaimer,
+    },
+  ];
+
+  for (const field of directTextFields) {
+    groups.push({
+      groupName: `header-${slugifyValue(field.name)}`,
+      targetItemId: mapping.targets.header.itemId,
+      groupNameDisplay: 'header',
+      sectionName: field.name,
+      operations: [
+        {
+          action: field.target ? 'update-existing-slot' : 'review-direct-value',
+          field: field.name,
+          slot: 1,
+          source: { text: field.sourceValue },
+          target: field.target,
+          htmlValue: field.sourceValue,
+          targetValue: field.target?.text || '',
+        },
+      ],
+    });
+  }
+
+  const loginRule = findHeaderDirectFieldRule(requirements, 'Nav - Log In');
+  const openAccountRule = findHeaderDirectFieldRule(requirements, 'Nav - Open an account');
+  const searchRule = findHeaderDirectFieldRule(requirements, 'Nav - Search');
+  const supportRule = findHeaderDirectFieldRule(requirements, 'Umbrella - Support');
+  const languageRule = findHeaderDirectFieldRule(requirements, 'Umbrella - Language selector');
+  const leftLinksRule = findHeaderDirectFieldRule(requirements, 'Umbrella - Left links');
+
+  const loginSource = extractFirstLink($, getRuleSelector(loginRule, '.stx-ctas .button.button-bordered-primary'));
+  const openAccountSource = extractFirstLink($, getRuleSelector(openAccountRule, '.stx-ctas .button.button-solid.button-primary'));
+  const searchSource = extractFirstLink(
+    $,
+    getRuleSelector(searchRule, '.stx-site-search, .stx-top-bar .stx-umbrella.right .desktop-hidden > a.stx-umbrella__link-icon')
+  );
+  const supportSource = extractFirstLink(
+    $,
+    getRuleSelector(supportRule, '.stx-top-bar .stx-umbrella.right .iconLinks > a.stx-umbrella__link-icon')
+  );
+
+  const directLinkFields = [
+    {
+      name: 'Nav - Log In',
+      source: loginSource,
+      target: findTargetLink((item) => /log in/i.test(item.label)),
+    },
+    {
+      name: 'Nav - Open an account',
+      source: openAccountSource,
+      target: findTargetLink((item) => /open an account/i.test(item.label)),
+    },
+    {
+      name: 'Nav - Search',
+      source: searchSource,
+      target: findTargetLink((item) => /search/i.test(item.label)),
+    },
+    {
+      name: 'Umbrella - Support',
+      source: supportSource,
+      target: findTargetLink((item) => /support/i.test(item.label)),
+    },
+  ];
+
+  for (const field of directLinkFields) {
+    groups.push({
+      groupName: `header-${slugifyValue(field.name)}`,
+      targetItemId: mapping.targets.header.itemId,
+      groupNameDisplay: 'header',
+      sectionName: field.name,
+      operations: [
+        {
+          action: field.source && field.target ? 'update-existing-slot' : 'review-direct-value',
+          field: field.name,
+          slot: 1,
+          source: field.source,
+          target: field.target,
+          htmlValue: field.source?.label || field.source?.href || field.source?.imageAlt || '',
+          targetValue: field.target?.label || field.target?.href || '',
+        },
+      ],
+    });
+  }
+
+  const ignoredLeftLabels = [
+    'Professional',
+    'Accredited Investor',
+    'VIP',
+    'Institutional',
+  ];
+  const languageLinks = extractLinksBySelector(
+    $,
+    getRuleItemSelector(languageRule, '.stx-top-bar .stx-regional-switcher .stx-regional-switcher__list > a.stx-regional-switcher__link')
+  ).filter((item) => item.label || item.href);
+  const leftLinks = filterIgnoredLinks(
+    extractLinksBySelector(
+      $,
+      getRuleItemSelector(leftLinksRule, '.stx-top-bar > .stx-umbrella > a.stx-umbrella__link-icon')
+    ),
+    ignoredLeftLabels
+  );
+
+  const languageTarget = findPrimaryNavigationGroup((item) => /Umbrella - Language selector/i.test(item?.name || ''));
+  const leftLinksTarget = findPrimaryNavigationGroup((item) => /^Umbrella - Left links$/i.test(item?.name || ''));
+
+  const groupFields = [
+    {
+      name: 'Umbrella - Language selector',
+      source: languageLinks.length > 0
+        ? { title: languageTarget?.title || 'Language', links: languageLinks }
+        : null,
+      target: languageTarget,
+      htmlValue: languageLinks.map((item) => `${item.label || item.gtmName} -> ${item.href}`).join(' | '),
+      targetValue: languageTarget?.name || '',
+    },
+    {
+      name: 'Umbrella - Left links',
+      source: leftLinks.length > 0
+        ? { title: leftLinksTarget?.title || 'Umbrella links - Left side', links: leftLinks }
+        : null,
+      target: leftLinksTarget,
+      htmlValue: leftLinks.map((item) => `${item.label || item.gtmName} -> ${item.href}`).join(' | '),
+      targetValue: leftLinksTarget?.name || '',
+    },
+  ];
+
+  for (const field of groupFields) {
+    groups.push({
+      groupName: `header-${slugifyValue(field.name)}`,
+      targetItemId: mapping.targets.header.itemId,
+      groupNameDisplay: 'header',
+      sectionName: field.name,
+      operations: [
+        {
+          action: field.source && field.target ? 'update-existing-slot' : 'review-direct-value',
+          field: field.name,
+          slot: 1,
+          source: field.source,
+          target: field.target,
+          htmlValue: field.htmlValue,
+          targetValue: field.targetValue,
+        },
+      ],
+    });
+  }
+
+  const headerOrderedGroups = [
+    orderedComparison(
+      'Header logos',
+      extractOrderedImages($, '.stx-main-bar > a.stx-logo', 'img'),
+      headerTarget.logoGroups,
+      (item) => `${item.alt || '(no alt)'} -> ${item.src}`,
+      (item) => `${item.name} (${item.images.length} image ref, ${item.detailLinks.length} detail link)`
+    ),
+  ];
+
+  for (const result of headerOrderedGroups) {
+    groups.push({
+      groupName: `header-${slugifyValue(result.label)}`,
+      targetItemId: mapping.targets.header.itemId,
+      ...createOperationGroup('header', result.label, result),
+    });
+  }
+
+  const megaMenuGroups = extractNavigationGroups($, requirements.megaMenu?.selector || '.stx-megamenu__item--main');
+  for (let index = 0; index < megaMenuGroups.length; index += 1) {
+    const source = megaMenuGroups[index];
+    const target = headerTarget.primaryNavigationGroups[index] || null;
+    groups.push({
+      groupName: `header-megamenu-nav-${index + 1}-${slugifyValue(source.title)}`,
+      targetItemId: mapping.targets.header.itemId,
+      groupNameDisplay: 'header',
+      sectionName: `Megamenu nav ${index + 1} - ${source.title}`,
+      operations: [
+        {
+          action: target ? 'update-existing-slot' : 'create-overflow-slot',
+          slot: index + 1,
+          source,
+          target,
+          templateStrategy: 'copy-from-master-template',
+          note: 'Populate icon links, nested links, and promo links from the extracted mega menu subtree.',
+        },
+      ],
+    });
+  }
+
+  groups.push({
+    groupName: 'header-explicit-ignores',
+    targetItemId: mapping.targets.header.itemId,
+    groupNameDisplay: 'header',
+    sectionName: 'Explicit ignores',
+    operations: (requirements.ignore || []).map((name) => ({
+      action: 'report-only',
+      field: name,
+      value: 'ignored',
+      note: 'Explicitly excluded from global header import',
+    })),
+  });
+
+  return groups;
+}
+
+function resolveAuditHtmlFile(context, localeCode) {
+  const candidates = [
+    `locales/${localeCode}/html/index.html`,
+    `locales/${localeCode}/html/${localeCode}.html`,
+    `locales/${localeCode}/html/about-us.html`,
+  ];
+
+  for (const relativePath of candidates) {
+    const absolutePath = join(context.siteRoot, relativePath);
+    if (existsSync(absolutePath)) {
+      return { htmlFile: relativePath, htmlPath: absolutePath };
+    }
+  }
+
+  return null;
+}
+
+function buildFooterSelectorDefinitions() {
+  return [
+    {
+      key: 'footer_nav_login',
+      name: 'Nav - Log in',
+      selectors: [
+        '#footer .component.link.button.button-bordered-secondary a',
+        '#footer .get-started-cta .field-button2 a',
+        '#footer .get-started-cta a[data-variantfieldname="Button2"]',
+        '#footer .get-started-cta .button-bordered-secondary a',
+        '#footer .get-started-cta .button-bordered-primary a',
+      ],
+    },
+    {
+      key: 'footer_nav_open_account',
+      name: 'Nav - Open an account',
+      selectors: [
+        '#footer .component.link.button.button-solid.button-primary.col-12:not(#sticky-cta) a',
+        '#footer .get-started-cta .field-button1 a',
+        '#footer .get-started-cta a[data-variantfieldname="Button1"]',
+        '#footer .get-started-cta .button-solid.button-primary a',
+        '#footer #sticky-cta a',
+      ],
+    },
+    {
+      key: 'footer_nav_columns',
+      name: 'Footer nav column',
+      selectors: [
+        '#landing-footer-content .component.link-list.vertical',
+        '#landing-footer-content .link-list.vertical',
+        '#footer .component.link-list.vertical',
+        '#footer .link-list.vertical',
+      ],
+    },
+    {
+      key: 'footer_payment_methods',
+      name: 'Footer sub 1 - Payment methods - We accept',
+      selectors: [
+        '#landing-footer-content .icon-link-list',
+        '#footer .icon-link-list',
+        '#footer .component.icon-link-list',
+      ],
+    },
+    {
+      key: 'footer_support_texts',
+      name: 'Footer disclaimer - Global footer text',
+      selectors: [
+        '#landing-footer-content .rich-text .component-content',
+        '#footer .rich-text .component-content',
+        '#footer .component.rich-text .component-content',
+      ],
+    },
+    {
+      key: 'footer_legal_links',
+      name: 'Footer sub 6 - Horizontal - Legal',
+      selectors: [
+        '#footer .component.link-list.horizontal .field-link a',
+        '#footer .component.link-list.horizontal .simple-link a',
+        '#footer .component.snippet .component.link .field-link a',
+        '#footer .component.snippet .cta-with-modal > .component-content > .simple-link a',
+      ],
+    },
+    {
+      key: 'footer_utilities',
+      name: 'Footer sub 7 - Botton - Utilities',
+      selectors: [
+        '#footer .component.link-list.default .field-link a',
+        '#footer .component.link-list.default .simple-link a',
+        '#footer .row.component.column-splitter .component.link-list.default .field-link a',
+      ],
+    },
+  ];
+}
+
+function getFooterAuditSectionStatus($, section, matches) {
+  const bestCount = matches.reduce((max, match) => Math.max(max, match.count || 0), 0);
+
+  if (bestCount > 0) {
+    return { status: 'matched' };
+  }
+
+  if (section?.key === 'footer_payment_methods' && $('#footer .icon-link-list').length === 0) {
+    return {
+      status: 'not_applicable',
+      note: 'Footer does not render any icon-link-list groups for this locale',
+    };
+  }
+
+  return { status: 'missing' };
+}
+
+function buildFooterSelectorAuditForDocument({ $, localeCode, htmlFile }) {
+  const sections = buildFooterSelectorDefinitions().map((section) => {
+    const matches = section.selectors.map((selector) => ({
+      selector,
+      count: $(selector).length,
+      sample: $(selector)
+        .slice(0, 2)
+        .toArray()
+        .map((element) => normaliseText($(element).text()).slice(0, 120))
+        .filter(Boolean),
+    }));
+    const sectionStatus = getFooterAuditSectionStatus($, section, matches);
+
+    return {
+      key: section.key,
+      name: section.name,
+      htmlFile,
+      status: sectionStatus.status,
+      note: sectionStatus.note,
+      matches,
+    };
+  });
+
+  return {
+    locale: localeCode,
+    htmlFile,
+    sections,
+  };
+}
+
+function buildFooterSelectorAuditSummary(locales) {
+  const entries = Array.isArray(locales) ? locales : [];
+  const summaryByKey = new Map();
+
+  for (const localeEntry of entries) {
+    const localeCode = localeEntry?.locale || '';
+    const localeStatus = localeEntry?.status || 'unknown';
+
+    for (const section of asArray(localeEntry?.sections)) {
+      const key = section?.key || 'unknown';
+      if (!summaryByKey.has(key)) {
+        summaryByKey.set(key, {
+          key,
+          name: section?.name || key,
+          matchedCount: 0,
+          missingCount: 0,
+          notApplicableCount: 0,
+          matchedLocales: [],
+          missingLocales: [],
+          notApplicableLocales: [],
+        });
+      }
+
+      const summary = summaryByKey.get(key);
+      const sectionStatus = section?.status || 'missing';
+
+      if (sectionStatus === 'matched') {
+        summary.matchedCount += 1;
+        summary.matchedLocales.push(localeCode);
+        continue;
+      }
+
+      if (sectionStatus === 'not_applicable') {
+        summary.notApplicableCount += 1;
+        summary.notApplicableLocales.push(localeCode);
+        continue;
+      }
+
+      if (localeStatus !== 'missing-html') {
+        summary.missingCount += 1;
+        summary.missingLocales.push(localeCode);
+      }
+    }
+  }
+
+  return {
+    localeCount: entries.length,
+    sections: Array.from(summaryByKey.values()).sort((left, right) => left.name.localeCompare(right.name)),
+  };
+}
+
+function loadExportDefinition(siteRoot) {
+  const exportDefinitionPath = join(siteRoot, 'export-definition.json');
+  if (!existsSync(exportDefinitionPath)) {
+    return null;
+  }
+  return JSON.parse(readFileSync(exportDefinitionPath, 'utf-8'));
+}
+
+function loadFooterSelectorAuditFile(siteRoot) {
+  const auditPath = join(siteRoot, 'footer-selector-audit.json');
+  if (!existsSync(auditPath)) {
+    return null;
+  }
+  return JSON.parse(readFileSync(auditPath, 'utf-8'));
+}
+
+function pickBestSelector(section) {
+  const matches = Array.isArray(section?.matches) ? section.matches : [];
+  let bestSelector = null;
+  let bestCount = 0;
+
+  for (const entry of matches) {
+    const count = entry?.count || 0;
+    if (count > bestCount) {
+      bestCount = count;
+      bestSelector = entry?.selector || null;
+    }
+  }
+
+  return bestCount > 0 ? bestSelector : null;
+}
+
+function buildFooterSelectorConfig({ context, localeCode, fallbackAudit }) {
+  const auditFile = loadFooterSelectorAuditFile(context.siteRoot);
+  const localeAudit = auditFile?.locales?.find((entry) => entry.locale === localeCode) || fallbackAudit || null;
+  const sections = Array.isArray(localeAudit?.sections) ? localeAudit.sections : [];
+  const byKey = new Map(sections.map((section) => [section.key, section]));
+
+  const selectors = {
+    navLogin: pickBestSelector(byKey.get('footer_nav_login')),
+    navOpenAccount: pickBestSelector(byKey.get('footer_nav_open_account')),
+    navColumns: pickBestSelector(byKey.get('footer_nav_columns')) || '#footer .component.link-list.vertical',
+    iconGroups: pickBestSelector(byKey.get('footer_payment_methods')) || '#footer .icon-link-list',
+    supportTexts: pickBestSelector(byKey.get('footer_support_texts')) || '#footer .rich-text .component-content',
+    legalLinks: pickBestSelector(byKey.get('footer_legal_links')) || '#footer .snippet a',
+    utilityLinks: pickBestSelector(byKey.get('footer_utilities')) || '#footer .snippet a',
+  };
+
+  return {
+    localeAudit,
+    selectors,
+  };
+}
+
+function normaliseLocalePathPrefix(localeCode, exportDefinition) {
+  const localeEntry = exportDefinition?.availableLocales?.find((entry) => entry.code === localeCode);
+  if (localeEntry?.pathPrefix) {
+    return localeEntry.pathPrefix;
+  }
+  if (localeCode === 'en') {
+    return '/en';
+  }
+  return `/${String(localeCode || '').replace(/^\/+|\/+$/g, '')}`;
+}
+
+async function fetchText(url) {
+  const response = await fetch(url, {
+    redirect: 'follow',
+    headers: {
+      'user-agent': 'GitHub-Copilot-Content-Migration',
+      accept: 'text/html,application/xhtml+xml',
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} ${response.statusText}`);
+  }
+
+  return response.text();
+}
+
+export async function downloadAuditHomepages(options = {}) {
+  const context = loadSiteContext(options);
+  const exportDefinition = loadExportDefinition(context.siteRoot);
+  const protocol = exportDefinition?.protocol || 'https';
+  const domain = exportDefinition?.domain || context.mapping.domain || 'www.forex.com';
+  const locales = context.mapping.requirements?.footer?.selectorAuditLocales || [];
+  const results = [];
+
+  for (const localeCode of locales) {
+    const pathPrefix = normaliseLocalePathPrefix(localeCode, exportDefinition);
+    const normalizedPrefix = pathPrefix.startsWith('/') ? pathPrefix : `/${pathPrefix}`;
+    const trimmedPrefix = normalizedPrefix.replace(/\/$/, '');
+    const candidateUrls = [
+      `${protocol}://${domain}${trimmedPrefix}/`,
+      `${protocol}://${domain}${trimmedPrefix}`,
+    ];
+    if (localeCode === 'en') {
+      candidateUrls.push(`${protocol}://${domain}/`);
+    }
+
+    let downloaded = false;
+    let lastError = null;
+    const outputPath = join(context.siteRoot, 'locales', ...String(localeCode).split('/'), 'html', 'index.html');
+
+    for (const url of candidateUrls) {
+      try {
+        const html = await fetchText(url);
+        mkdirSync(dirname(outputPath), { recursive: true });
+        writeFileSync(outputPath, html, 'utf-8');
+        results.push({ locale: localeCode, status: 'downloaded', url, outputPath: outputPath.replace(/\\/g, '/') });
+        downloaded = true;
+        break;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    if (!downloaded) {
+      results.push({
+        locale: localeCode,
+        status: 'failed',
+        url: candidateUrls[0],
+        outputPath: outputPath.replace(/\\/g, '/'),
+        reason: String(lastError?.message || 'Unknown error'),
+      });
+    }
+  }
+
+  const outFile = join(context.siteRoot, 'homepage-download-report.json');
+  writeFileSync(
+    outFile,
+    JSON.stringify({ generatedAt: new Date().toISOString(), site: context.mapping.site, results }, null, 2),
+    'utf-8'
+  );
+
+  return { outFile, results };
+}
+
+export async function generateFooterSelectorAudit(options = {}) {
+  const context = loadSiteContext(options);
+  const requestedLocales = context.mapping.requirements?.footer?.selectorAuditLocales || [];
+  const locales = requestedLocales.length > 0 ? requestedLocales : getConfiguredSiteLocaleCodes(context);
+  const { cheerio } = loadDependencies(context.siteRoot);
+
+  const results = [];
+  for (const localeCode of locales) {
+    const auditFile = resolveAuditHtmlFile(context, localeCode);
+    if (!auditFile) {
+      results.push({ locale: localeCode, status: 'missing-html', sections: [] });
+      continue;
+    }
+
+    const html = readFileSync(auditFile.htmlPath, 'utf-8');
+    const $ = cheerio.load(html);
+    results.push({
+      status: auditFile.htmlFile.endsWith('about-us.html') ? 'fallback-guide-page' : 'homepage',
+      ...buildFooterSelectorAuditForDocument({ $, localeCode, htmlFile: auditFile.htmlFile }),
+    });
+  }
+
+  const summary = buildFooterSelectorAuditSummary(results);
+  const generatedAt = new Date().toISOString();
+
+  const outFile = join(context.siteRoot, 'footer-selector-audit.json');
+  writeFileSync(
+    outFile,
+    JSON.stringify(
+      {
+        generatedAt,
+        site: context.mapping.site,
+        summary,
+        locales: results,
+      },
+      null,
+      2
+    ),
+    'utf-8'
+  );
+
+  return { outFile, audit: { generatedAt, site: context.mapping.site, summary, locales: results } };
 }
 
 export async function collectGlobalElementsAnalysis(options = {}) {
@@ -697,12 +1554,32 @@ export async function collectGlobalElementsAnalysis(options = {}) {
     value: getHeadField($, field),
   }));
 
-  const headerTarget = classifyHeaderTarget(
-    await runtime.decodeRootGlobalItem(context.mapping.targets.header.itemId)
-  );
+  const decodedHeaderTarget = await runtime.decodeRootGlobalItem(context.mapping.targets.header.itemId);
+  decodedHeaderTarget.ignoreNames = context.mapping.requirements?.header?.ignore || [];
+  const headerTarget = classifyHeaderTarget(decodedHeaderTarget);
   const footerTarget = classifyFooterTarget(
     await runtime.decodeRootGlobalItem(context.mapping.targets.footer.itemId)
   );
+
+  const footerSelectorAudit = buildFooterSelectorAuditForDocument({
+    $,
+    localeCode: config.localeCode,
+    htmlFile: config.sample.htmlFile,
+  });
+  const footerSelectorConfig = buildFooterSelectorConfig({
+    context,
+    localeCode: config.localeCode,
+    fallbackAudit: footerSelectorAudit,
+  });
+  const footerBottomLinks = mergeDistinctLinks(
+    extractLinksBySelector($, footerSelectorConfig.selectors.legalLinks),
+    extractLinksBySelector($, footerSelectorConfig.selectors.utilityLinks)
+  );
+
+  const footerCtaSources = [
+    extractFirstLink($, footerSelectorConfig.selectors.navLogin),
+    extractFirstLink($, footerSelectorConfig.selectors.navOpenAccount),
+  ].filter(Boolean);
 
   const headerDirect = [
     directComparison(
@@ -748,21 +1625,21 @@ export async function collectGlobalElementsAnalysis(options = {}) {
   const footerOrdered = [
     orderedComparison(
       'Footer CTA slots',
-      extractOrderedLinks($, '#footer #sticky-cta, #footer .get-started-cta', "a[gtmlinkcontext='footer']"),
+      footerCtaSources,
       footerTarget.topLevelCtas,
       (item) => `${item.label || item.gtmName} -> ${item.href}`,
       (item) => `${item.label} -> ${item.href}`
     ),
     orderedComparison(
       'Footer primary columns',
-      extractFooterLinkGroups($, '#footer .component.link-list.vertical'),
+      extractFooterLinkGroups($, footerSelectorConfig.selectors.navColumns),
       footerTarget.orderedGroups.filter((item) => item.links.length > 0),
       (item) => `${item.title} (${item.totalLinks} links)`,
       (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links)`
     ),
     orderedComparison(
       'Footer supporting icon groups',
-      extractFooterIconGroups($, '#landing-footer-content .icon-link-list'),
+      extractFooterIconGroups($, footerSelectorConfig.selectors.iconGroups),
       footerTarget.orderedGroups.filter(
         (item) => item.images.length > 0 || /contact|social|download|payment/i.test(item.name)
       ),
@@ -771,14 +1648,14 @@ export async function collectGlobalElementsAnalysis(options = {}) {
     ),
     orderedComparison(
       'Footer rich text support blocks',
-      extractRichTextBlocks($, '#landing-footer-content .rich-text .component-content'),
+      extractRichTextBlocks($, footerSelectorConfig.selectors.supportTexts),
       footerTarget.orderedGroups.filter((item) => item.description),
       (item) => item.text,
       (item) => `${item.name}${item.description ? ` / ${item.description}` : ''}`
     ),
     orderedComparison(
       'Footer legal and utility links',
-      extractOrderedLinks($, '#footer .snippet .component.link, #footer .snippet .cta-with-modal .simple-link', 'a'),
+      footerBottomLinks,
       footerTarget.orderedGroups.filter((item) => /legal|utilit/i.test(item.name)),
       (item) => `${item.label || item.gtmName} -> ${item.href}`,
       (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links)`
@@ -789,10 +1666,15 @@ export async function collectGlobalElementsAnalysis(options = {}) {
     context,
     config,
     localeCode: config.localeCode,
+    cmsLocaleCode: config.cmsLocaleCode,
     sample: config.sample,
     headResults,
-    headerResults: { direct: headerDirect, ordered: headerOrdered },
-    footerResults: { ordered: footerOrdered },
+    headerResults: {
+      direct: headerDirect,
+      ordered: headerOrdered,
+      fieldAware: buildHeaderFieldAwareGroups({ mapping: context.mapping, $, headerTarget }),
+    },
+    footerResults: { ordered: footerOrdered, selectorAudit: footerSelectorAudit },
   };
 }
 
@@ -806,6 +1688,7 @@ export async function runGlobalElementsAlignment(options = {}) {
   const report = buildMarkdown({
     mapping: analysis.context.mapping,
     localeCode: analysis.localeCode,
+    cmsLocaleCode: analysis.cmsLocaleCode,
     headResults: analysis.headResults,
     headerResults: analysis.headerResults,
     footerResults: analysis.footerResults,
@@ -826,6 +1709,7 @@ export async function generateGlobalElementsImportPlan(options = {}) {
   const plan = buildImportPlan({
     mapping: analysis.context.mapping,
     localeCode: analysis.localeCode,
+    cmsLocaleCode: analysis.cmsLocaleCode,
     sample: analysis.sample,
     headResults: analysis.headResults,
     headerResults: analysis.headerResults,
@@ -838,7 +1722,7 @@ export async function generateGlobalElementsImportPlan(options = {}) {
 
 export function getAvailableDiscoveryLocales(options = {}) {
   const context = loadSiteContext(options);
-  return Object.keys(context.system.system.languages)
+  return getConfiguredSiteLocaleCodes(context)
     .filter((localeCode) => existsSync(join(context.siteRoot, 'locales', localeCode, 'html', 'about-us.html')))
     .sort();
 }
