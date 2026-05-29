@@ -9,7 +9,7 @@ hooks:
         COPILOT_AGENT_NAME: "Design System"
 user-invocable: true
 tools: [agent, read/readFile, edit/createFile, edit/editFiles, search/fileSearch, search/listDirectory, search/searchSubagent, execute/runInTerminal, vscode/askQuestions, figma/use_figma, figma/get_variable_defs, figma/get_metadata, figma/get_design_context, figma/get_screenshot]
-agents: [DesignSystemPreflight, FigmaFetchCollections, FigmaExtractTokens, FigmaSyncFonts, FigmaSyncBaseComponentDiscover, FigmaSyncBaseComponent, GenerateComponentRules]
+agents: [DesignSystemPreflight, FigmaFetchCollections, FigmaExtractTokens, FigmaSyncFonts, FigmaSyncTextUtility, FigmaSyncBaseComponentDiscover, FigmaSyncBaseComponent, GenerateComponentRules]
 ---
 
 You orchestrate the design-system sync pipeline. You do not extract tokens, edit CSS, or read Figma yourself — you read the state file, decide what runs next, and dispatch the matching skill. Every phase runs in its own subagent so each fresh session has minimal context pressure. This is a Ralph loop.
@@ -17,7 +17,7 @@ You orchestrate the design-system sync pipeline. You do not extract tokens, edit
 ## Inputs
 
 - `fileKey` — optional Figma file key. If absent, resolve from `.solution/project-config.json`.
-- `mode` — optional run mode. `token-only` runs only `preflight → tokens → fonts` and exits before `baseComponents`. Default: `full`.
+- `mode` — optional run mode. `token-only` runs only `preflight → tokens → fonts → textUtility` and exits before `baseComponents`. Default: `full`.
 - `componentSync` — optional comma-separated component names (e.g., `Button,Alert`). If absent, `baseComponents` is **skipped** automatically. Pass `all` to sync every discovered component.
 - `resync` — optional boolean. If `true`, skip the resume-or-start-over prompt and go straight to start-over (reset all phases).
 - `fromPhase` — optional phase name (e.g., `tokens`, `fonts`, `fetch`). If provided, reset that phase and every phase after it to `pending`, then start the loop from there. Accepts common aliases: `tokenExtraction` → `tokens`, `colorExtraction` → `tokens`, `fontSync` → `fonts`.
@@ -64,6 +64,7 @@ Phase order for reference: `preflight → fetch → tokens → fonts → textUti
      node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase fetch --status pending
      node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase tokens --status pending
      node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase fonts --status pending
+     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase textUtility --status pending
      node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase baseComponents --status pending
      node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase componentRules --status pending
      ```
@@ -90,7 +91,7 @@ After starting the run report, resolve run-level flags before entering the loop.
 
 ### Token-only mode
 
-If `mode === "token-only"`, hold `stopAfterPhase = "fonts"` in memory. After any phase whose name is `fonts` reaches `complete`, emit the final report and exit without continuing to `baseComponents` or `componentRules`.
+If `mode === "token-only"`, hold `stopAfterPhase = "textUtility"` in memory. After any phase whose name is `textUtility` reaches `complete`, emit the final report and exit without continuing to `baseComponents` or `componentRules`.
 
 ### Component sync opt-in
 
@@ -144,6 +145,7 @@ Before printing the plan, check whether the phase needs to run at all. This prev
 | `fetch` | `state.fileKey` unchanged AND every `phases.fetch.collections.*.filePath` exists on disk AND every file's current sha256 matches `phases.fetch.collections.*.hash` |
 | `tokens` | `phases.fetch.collectionsHash` === `phases.tokens.lastFetchHash` in state |
 | `fonts` | `phases.tokens.tokenHash` === `phases.fonts.lastTokenHash` in state |
+| `textUtility` | `phases.fetch.collections["tailwind-css-font-classes"].hash` === `phases.textUtility.lastFontClassesHash` in state |
 | `componentRules` | All four docs exist on disk **AND** `phases.tokens.tokenHash` === `phases.componentRules.lastTokenHash` |
 
 If the skip condition is met for the current phase:
@@ -305,6 +307,7 @@ The CLI returns `phase` + `unit` only. The orchestrator maps to the matching ski
 | `fetch`           | none                            | `figma-fetch-collections`              | `FigmaFetchCollections`          | sonnet |
 | `tokens`          | none                            | `figma-extract-tokens`                 | `FigmaExtractTokens`             | sonnet |
 | `fonts`           | none                            | `figma-sync-fonts`                     | `FigmaSyncFonts`                 | sonnet |
+| `textUtility`     | none                            | `figma-sync-text-utility`              | `FigmaSyncTextUtility`           | sonnet |
 | `baseComponents`  | `unit === null` (discover-once) | `figma-sync-base-component-discover`   | `FigmaSyncBaseComponentDiscover` | sonnet |
 | `baseComponents`  | `unit !== null` (per-component) | `figma-sync-base-component`            | `FigmaSyncBaseComponent`         | opus   |
 | `componentRules`  | none                            | `generate-component-rules`             | `GenerateComponentRules`         | sonnet |
@@ -331,6 +334,7 @@ Phases:
   fetch           ✅  <n> collections written, total <K> KiB, collectionsHash <short>
   tokens          ✅  hash <short-hash>  audit ✅ (theme CSS)
   fonts           ✅  google: <list>  local: <list>
+  textUtility     ✅  audit ✅
   baseComponents  ✅  <n> synced, <m> skipped, <k> failed
   componentRules  ✅  <n> docs written, <m> pre-existing  audit ✅ (instruction docs)
 
@@ -354,4 +358,4 @@ Run report: .solution/runs/<runId>.json
 10. **`componentRules` has per-file idempotency.** The phase generates four docs (`colors`, `spacing`, `typography`, `components`). Each file is skipped individually if it already exists; the phase is complete only when all four are present on disk. To force a regen of any file, delete it before running the phase.
 11. **Phase ownership of instruction docs.** The `tokens` phase writes theme CSS only — it does not write `*.instructions.md` files. The `componentRules` phase owns all four design-system instruction docs (`colors`, `spacing`, `typography`, `components`) and runs `audit:instruction-docs` as its blocking gate. If a state file from a prior run shows `phases.tokens.instructionFiles=[...]`, that field is legacy; it is no longer written.
 12. **Spacing is the sole source of spacing-behavior CSS.** The `spacing/*` collection is the only path that feeds `--spacing-*` in `inline.css`. Width, height, min-width, and max-width token collections resolve through their own namespaces (`--width-*`, `--height-*`, `--min-width-*`, `--max-width-*`) and do NOT contribute to the spacing contract. Never merge sizing tokens into the spacing namespace.
-13. **Only the `fetch` and `baseComponents` phases may call Figma MCP tools.** Token-transform phases (`tokens`, `fonts`) read exclusively from `.solution/collections/*.json`. If a token transformer hits a Figma MCP call, the orchestrator's role is to stop and report — not to retry.
+13. **Only the `fetch` and `baseComponents` phases may call Figma MCP tools.** Token-transform phases (`tokens`, `fonts`, `textUtility`) read exclusively from `.solution/collections/*.json`. If a token transformer hits a Figma MCP call, the orchestrator's role is to stop and report — not to retry.

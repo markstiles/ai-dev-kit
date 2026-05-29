@@ -158,13 +158,14 @@ Pull every `fontSize/*`, `lineHeight/*`, `fontWeight/*`, and `fontFamily/*` vari
 
 > **Source priority:** `brand-a.css` > `figma-tokens.json` for any fluid clamp value or unitless line-height ratio. Never use hardcoded values from this SKILL template — always read the live CSS.
 
-**Single-class pattern only.** The companion variable pattern embeds line-height into the fluid utility class. Do NOT emit a "Line Height Class" column or suggest `leading-*` classes for fluid utilities.
+**Dual typography API.** Emit BOTH the legacy `text-vxa-*` type scale (from `text-vxa.css` / static `--vxa-font-size-*` tokens) AND the new fluid utilities. The `text-vxa-*` classes remain the standard for existing components; fluid classes are preferred for new components.
 
-**Include `body-xs`.** This utility (`text-body-xs-fluid`) must always appear in the table.
+**Include `body-xs`.** This utility (`text-body-xs-fluid`) must always appear in the fluid table.
 
-The `## Type Scale` section must contain ALL `--vxa-font-size-*` tokens from `brand-a.css` (audit requirement). Emit two tables:
-1. The 7 fluid utility rows (recommended API — Tailwind Class | Min Size | Max Size | Line Height (unitless) | Use For)
-2. A "Full token reference" table with every remaining `--vxa-font-size-*` token (static sizes + fluid min/max variants)
+The `## Type Scale` section must contain ALL `--vxa-font-size-*` tokens from `brand-a.css` (audit requirement). Emit three tables:
+1. The legacy `text-vxa-*` rows (Size | Value | VXA Class) — one row per static `--vxa-font-size-*` token
+2. The fluid utility rows (Tailwind Class | Min Size | Max Size | Use For) under a `### Fluid Utilities` subheading
+3. A "Full token reference" table with every remaining `--vxa-font-size-*` token (static sizes + fluid min/max variants)
 
 The `## Line Height` section must contain ALL `--vxa-line-height-*` tokens — both the static rem-valued entries AND the unitless fluid ratios (e.g., `line-height-heading-a: 1.1`).
 
@@ -179,7 +180,13 @@ generatedDate: "{YYYY-MM-DD}"
 
 ## Type Scale
 
-Fluid utilities — single class, line-height included automatically via companion variable:
+| Size | Value | VXA Class |
+|---|---|---|
+<!-- ... all static font-size-* tokens as: size | rem value | text-vxa-{size} ... -->
+
+### Fluid Utilities (preferred for new components)
+
+Single class, line-height included automatically via companion variable:
 
 | Tailwind Class | Min Size | Max Size | Line Height (unitless) | Use For |
 |---|---|---|---|---|
@@ -228,12 +235,12 @@ Full `--vxa-font-size-*` token reference:
 <!-- ... all --vxa-letter-spacing-* tokens from brand-a.css ... -->
 
 ## Usage
-Use the **single-class** fluid pattern for all text sizing — never use bare `text-sm`, `text-xl`, or the old `text-vxa-*` utilities. Each fluid class includes its line-height automatically via the Tailwind v4 companion variable pattern — do NOT add a separate `leading-*` class.
-Do not stack manual breakpoint overrides; the `clamp()` values handle scaling continuously between `sm` and `xl` breakpoints.
+Use `text-vxa-*` classes for font sizing in existing components. For new components, prefer the **single-class** fluid pattern (`text-heading-a-fluid`, etc.) which includes line-height automatically. Never use bare `text-sm`, `text-xl`.
+The `text-vxa-*` utilities include responsive adjustments at `md:` and `xl:` — do not stack manual breakpoint overrides. Fluid classes use `clamp()` to scale continuously between `sm` (44rem) and `xl` (80rem) breakpoints.
 
 ## Fluid Typography
 
-Use the single-class pattern for all text sizing — line-height is included automatically:
+For new components, use the single-class fluid pattern — line-height is included automatically:
 ```html
 <h1 class="text-heading-a-fluid font-heading">...</h1>
 <p class="text-body-base-fluid font-body">...</p>
@@ -273,7 +280,7 @@ Call `create_design_system_rules` (or the equivalent codebase-rules generator av
    - shared `cn()` / `cva()` usage
    - import conventions
 2. Read the three token docs just written (Steps 2–4).
-4. Read `inline.css` for the actual Tailwind utility surface.
+4. Read `inline.css` and `text-vxa.css` for the actual Tailwind utility surface.
 4. Synthesize a `components.instructions.md` that documents:
    - When to use each shadcn primitive
    - CVA variant conventions
