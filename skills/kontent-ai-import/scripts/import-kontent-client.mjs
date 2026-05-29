@@ -58,6 +58,48 @@ function buildFallbackCodename(codename) {
     .slice(0, 60);
 }
 
+function getErrorStatus(error) {
+  return error?.response?.status || error?.request?.res?.statusCode || error?.statusCode || error?.status || null;
+}
+
+function isRateLimited(error) {
+  return getErrorStatus(error) === 429;
+}
+
+function getRetryAfterMs(error, attempt) {
+  const retryAfterHeader = error?.response?.headers?.['retry-after'];
+  const retryAfterSeconds = Number.parseFloat(retryAfterHeader);
+  if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0) {
+    return Math.max(250, Math.ceil(retryAfterSeconds * 1000));
+  }
+
+  const baseDelayMs = 1000;
+  const maxDelayMs = 8000;
+  return Math.min(maxDelayMs, baseDelayMs * 2 ** Math.max(0, attempt - 1));
+}
+
+function wait(ms) {
+  return new Promise((resolvePromise) => {
+    setTimeout(resolvePromise, ms);
+  });
+}
+
+async function withKontentRetry(run, options = {}) {
+  const retries = Number.isInteger(options.retries) ? options.retries : 5;
+
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (error) {
+      if (!isRateLimited(error) || attempt >= retries) {
+        throw error;
+      }
+
+      await wait(getRetryAfterMs(error, attempt + 1));
+    }
+  }
+}
+
 async function findExistingItemAfterDuplicate(refreshItemByCodename, codename, typeId) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const existingItem = await refreshItemByCodename(codename);
@@ -123,7 +165,7 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
 
   async function ensureContentTypes() {
     if (cache.contentTypesById) return;
-    const response = await client.listContentTypes().toAllPromise();
+    const response = await withKontentRetry(() => client.listContentTypes().toAllPromise());
     cache.contentTypesById = new Map();
     cache.contentTypesByCodename = new Map();
     for (const item of response.data.items) {
@@ -138,7 +180,7 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
       cache.itemsByCodename = null;
     }
     if (cache.itemsById) return;
-    const response = await client.listContentItems().toAllPromise();
+    const response = await withKontentRetry(() => client.listContentItems().toAllPromise());
     cache.itemsById = new Map();
     cache.itemsByCodename = new Map();
     for (const item of response.data.items) {
@@ -153,7 +195,7 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
     }
     if (cache.workflowsById) return;
 
-    const response = await client.listWorkflows().toPromise();
+    const response = await withKontentRetry(() => client.listWorkflows().toPromise());
     const workflows = Array.isArray(response.data) ? response.data : response.data?.items || [];
     cache.workflowsById = new Map();
     for (const workflow of workflows) {
@@ -170,7 +212,7 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
 
   async function viewItemByCodename(codename) {
     try {
-      const response = await client.viewContentItem().byItemCodename(codename).toPromise();
+      const response = await withKontentRetry(() => client.viewContentItem().byItemCodename(codename).toPromise());
       return cacheItem(response.data);
     } catch (error) {
       if (isNotFound(error)) {
@@ -225,7 +267,7 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
       }
 
       try {
-        const response = await client.viewContentItem().byItemId(itemId).toPromise();
+        const response = await withKontentRetry(() => client.viewContentItem().byItemId(itemId).toPromise());
         return cacheItem(response.data);
       } catch (error) {
         if (isNotFound(error)) {
@@ -242,11 +284,11 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
       }
 
       try {
-        const response = await client
+        const response = await withKontentRetry(() => client
           .viewLanguageVariant()
           .byItemId(itemId)
           .byLanguageId(languageId)
-          .toPromise();
+          .toPromise());
 
         const result = {
           exists: true,
@@ -301,15 +343,16 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
       const workflowId = source.variant?.workflow?.workflowIdentifier?.id || source.variant?._raw?.workflow?.workflow_identifier?.id || null;
       const workflow = await this.getDraftWorkflowReference(workflowId);
 
-      const response = await client
+      const variantRequest = await client
         .upsertLanguageVariant()
         .byItemId(itemId)
         .byLanguageId(languageId)
         .withData(() => ({
           elements: buildVariantElementsPayload(source.variant?.elements || []),
           workflow: workflow || undefined,
-        }))
-        .toPromise();
+        }));
+
+      const response = await withKontentRetry(() => variantRequest.toPromise());
 
       const key = `${itemId}:${languageId}`;
       const result = {
@@ -335,10 +378,11 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
         return cache.variantsByTypeAndLanguage.get(key);
       }
 
-      const response = await client
+      const variantsRequest = await client
         .listLanguageVariantsOfContentType()
-        .byTypeCodename(typeCodename)
-        .toAllPromise();
+        .byTypeCodename(typeCodename);
+
+      const response = await withKontentRetry(() => variantsRequest.toAllPromise());
 
       await ensureItems();
       const variants = response.data.items
@@ -361,13 +405,13 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
         typeId,
       );
 
-      const createWithCollection = async (targetCollectionId, targetCodename = codename) => client.addContentItem().withData({
+      const createWithCollection = async (targetCollectionId, targetCodename = codename) => withKontentRetry(() => client.addContentItem().withData({
         name,
         codename: targetCodename,
         external_id: externalId,
         type: { id: typeId },
         collection: targetCollectionId ? { id: targetCollectionId } : undefined,
-      }).toPromise();
+      }).toPromise());
 
       const createWithFallbackCodename = async (targetCollectionId) => {
         const fallbackCodename = buildFallbackCodename(codename);
@@ -451,7 +495,7 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
         workflowData = await this.getDraftWorkflowReference(workflowId);
       }
 
-      const response = await client
+      const response = await withKontentRetry(() => client
         .upsertLanguageVariant()
         .byItemId(itemId)
         .byLanguageId(languageId)
@@ -459,7 +503,7 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
           elements,
           workflow: workflowData || undefined,
         }))
-        .toPromise();
+        .toPromise());
 
       const key = `${itemId}:${languageId}`;
       const result = {
@@ -472,19 +516,19 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
     },
 
     async createNewVersion(itemId, languageId) {
-      return client
+      return withKontentRetry(() => client
         .createNewVersionOfLanguageVariant()
         .byItemId(itemId)
         .byLanguageId(languageId)
-        .toPromise();
+        .toPromise());
     },
 
     async deleteItem(itemId) {
-      return client.deleteContentItem().byItemId(itemId).toPromise();
+      return withKontentRetry(() => client.deleteContentItem().byItemId(itemId).toPromise());
     },
 
     async deleteVariant(itemId, languageId) {
-      return client.deleteLanguageVariant().byItemId(itemId).byLanguageId(languageId).toPromise();
+      return withKontentRetry(() => client.deleteLanguageVariant().byItemId(itemId).byLanguageId(languageId).toPromise());
     },
   };
 }

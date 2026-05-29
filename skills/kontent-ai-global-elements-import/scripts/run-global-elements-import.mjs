@@ -70,6 +70,15 @@ function ensureArg(value, name) {
   return value;
 }
 
+function normaliseScope(value) {
+  const scope = normaliseText(value || 'all').toLowerCase();
+  if (scope === 'header' || scope === 'footer' || scope === 'other' || scope === 'all') {
+    return scope;
+  }
+
+  throw new Error(`Invalid --scope value: ${value}. Expected one of: all, header, footer, other`);
+}
+
 function normaliseText(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
 }
@@ -1694,6 +1703,7 @@ async function main() {
   const localeCode = ensureArg(args.locale, 'locale');
   const planPath = resolve(args['plan-file'] || join(siteRoot, 'locales', localeCode, 'import-tests', 'global-elements-about-us-plan.json'));
   const execute = Boolean(args.execute);
+  const scope = normaliseScope(args.scope);
   setKnownLocalePrefixes(loadSiteManifest(siteRoot));
 
   if (!process.env.KONTENT_ENVIRONMENT_ID || !process.env.KONTENT_API_KEY) {
@@ -1705,7 +1715,15 @@ async function main() {
   }
 
   const system = loadSystem(siteRoot);
-  const languageId = system.system.languages[localeCode];
+  const localeInfo = system.system.siteLocaleMap?.[localeCode] || null;
+  if (localeInfo?.requiresNewLocale) {
+    throw new Error(
+      `Locale ${localeCode} maps to Kontent locale ${localeInfo.kontentLocaleCode}, which is marked as requiring a new locale before import.`
+    );
+  }
+
+  const kontentLocaleCode = localeInfo?.kontentLocaleCode || localeCode;
+  const languageId = localeInfo?.languageId || system.system.languages[kontentLocaleCode] || system.system.languages[localeCode];
   defaultLanguageId = system.system.defaultLanguageId || '00000000-0000-0000-0000-000000000000';
   if (!languageId) {
     throw new Error(`Locale ${localeCode} is not defined in kontent-ai-system.json`);
@@ -1721,31 +1739,44 @@ async function main() {
   const changes = [];
   const blocked = [];
 
-  await ensureRootVariant({
-    client,
-    itemId: plan.targets?.header?.itemId,
-    languageId,
-    execute,
-    changes,
-    label: 'Header',
-  });
+  if (scope === 'all' || scope === 'header') {
+    await ensureRootVariant({
+      client,
+      itemId: plan.targets?.header?.itemId,
+      languageId,
+      execute,
+      changes,
+      label: 'Header',
+    });
+  }
 
-  await ensureRootVariant({
-    client,
-    itemId: plan.targets?.footer?.itemId,
-    languageId,
-    execute,
-    changes,
-    label: 'Footer',
-  });
+  if (scope === 'all' || scope === 'footer') {
+    await ensureRootVariant({
+      client,
+      itemId: plan.targets?.footer?.itemId,
+      languageId,
+      execute,
+      changes,
+      label: 'Footer',
+    });
+  }
 
-  await executeHeaderPlan({ plan, client, languageId, execute, changes, blocked });
-  await executeFooterPlan({ plan, client, languageId, execute, changes, blocked });
-  await executeOtherPlanGroups({ plan, client, languageId, execute, changes, blocked });
+  if (scope === 'all' || scope === 'header') {
+    await executeHeaderPlan({ plan, client, languageId, execute, changes, blocked });
+  }
+
+  if (scope === 'all' || scope === 'footer') {
+    await executeFooterPlan({ plan, client, languageId, execute, changes, blocked });
+  }
+
+  if (scope === 'all' || scope === 'other') {
+    await executeOtherPlanGroups({ plan, client, languageId, execute, changes, blocked });
+  }
 
   const log = {
     generatedAt: new Date().toISOString(),
     mode: execute ? 'execute' : 'dry-run',
+    scope,
     environmentId: process.env.KONTENT_ENVIRONMENT_ID,
     locale: localeCode,
     languageId,
@@ -1759,7 +1790,8 @@ async function main() {
   if (!existsSync(outputDir)) {
     mkdirSync(outputDir, { recursive: true });
   }
-  const outputPath = join(outputDir, `global-elements-about-us-${execute ? 'execution' : 'dry-run'}.json`);
+  const scopeSuffix = scope === 'all' ? '' : `-${scope}`;
+  const outputPath = join(outputDir, `global-elements-about-us${scopeSuffix}-${execute ? 'execution' : 'dry-run'}.json`);
   writeFileSync(outputPath, JSON.stringify(log, null, 2), 'utf8');
 
   console.log(`Global elements import ${execute ? 'execution' : 'dry-run'} written to ${outputPath}`);

@@ -216,6 +216,17 @@ function extractFirstLink($, selector) {
   return link.label || link.href || link.imageSrc ? link : null;
 }
 
+function extractFirstExistingLink($, ...selectors) {
+  for (const selector of selectors) {
+    const link = extractFirstLink($, selector);
+    if (link) {
+      return link;
+    }
+  }
+
+  return null;
+}
+
 function extractLinks($, selector) {
   if (!selector) return [];
   const links = [];
@@ -391,7 +402,7 @@ function extractFooterLinkGroups($, containerSelector) {
 function extractFooterGroupTitle($, group) {
   return normaliseText(
     group
-      .find('.desc, [data-as="h3"], h2, h3, h4, .field-title, .field-heading')
+      .find('.desc, [data-as="h2"], [data-as="h3"], [data-as="h4"], h2, h3, h4, .field-title, .field-heading')
       .first()
       .text()
   );
@@ -435,6 +446,71 @@ function extractFooterIconGroups($, containerSelector) {
   return groups;
 }
 
+function mergeFooterGroups(groups, title = '') {
+  const sourceGroups = Array.isArray(groups) ? groups.filter(Boolean) : [];
+  const links = [];
+  const images = [];
+
+  for (const group of sourceGroups) {
+    links.push(...asArray(group.links));
+    images.push(...asArray(group.images));
+  }
+
+  return {
+    title: normaliseText(title || sourceGroups[0]?.title),
+    links,
+    images,
+    totalLinks: links.length,
+    totalImages: images.length,
+  };
+}
+
+function extractFooterLabelText($, selector) {
+  return normaliseText($(selector).first().text());
+}
+
+function assignFooterIconGroupSources($, localeCode, footerSelectorConfig) {
+  const iconGroups = extractFooterIconGroups($, footerSelectorConfig.selectors.iconGroups).filter(
+    (group) => group?.totalLinks > 0 || group?.totalImages > 0 || group?.title
+  );
+
+  if (String(localeCode || '').toLowerCase() === 'jp') {
+    const appDownloadTitle = extractFooterLabelText($, '#footer .column-splitter table th p') || 'Download now';
+    return {
+      paymentMethods:
+        iconGroups.length >= 3 ? mergeFooterGroups(iconGroups.slice(1, 3), 'We accept') : null,
+      appDownloads: extractFooterLinksGroup($, '#footer .column-splitter table a', appDownloadTitle),
+      socialMedia: iconGroups.length >= 1 ? mergeFooterGroups([iconGroups[0]], 'Connect') : null,
+      iconGroups,
+    };
+  }
+
+  if (iconGroups.length === 3) {
+    return {
+      paymentMethods: mergeFooterGroups([iconGroups[0]], 'We accept'),
+      appDownloads: mergeFooterGroups([iconGroups[1]], 'Download now'),
+      socialMedia: mergeFooterGroups([iconGroups[2]], 'Connect'),
+      iconGroups,
+    };
+  }
+
+  if (iconGroups.length === 1) {
+    return {
+      paymentMethods: null,
+      appDownloads: null,
+      socialMedia: mergeFooterGroups([iconGroups[0]], 'Connect'),
+      iconGroups,
+    };
+  }
+
+  return {
+    paymentMethods: extractFooterGroupByTitle($, footerSelectorConfig.selectors.iconGroups, 'We accept'),
+    appDownloads: extractFooterGroupByTitle($, footerSelectorConfig.selectors.iconGroups, 'Download now'),
+    socialMedia: extractFooterGroupByTitle($, footerSelectorConfig.selectors.iconGroups, 'Connect'),
+    iconGroups,
+  };
+}
+
 function extractFooterGroupByTitle($, containerSelector, title) {
   const expectedTitle = normaliseText(title).toLowerCase();
   if (!expectedTitle) {
@@ -467,7 +543,7 @@ function extractFooterLinksGroup($, selector, title) {
   };
 }
 
-function extractFooterImagesGroup($, selector, title) {
+function extractFooterImagesGroup($, selector, title, matcher) {
   const images = $(selector)
     .toArray()
     .map((imageElement) => {
@@ -477,6 +553,7 @@ function extractFooterImagesGroup($, selector, title) {
         src: normaliseUrl(image.attr('src')),
       };
     })
+    .filter((image) => (typeof matcher === 'function' ? matcher(image) : true))
     .filter((image) => image.alt || image.src);
 
   if (images.length === 0 && !title) {
@@ -485,6 +562,33 @@ function extractFooterImagesGroup($, selector, title) {
 
   return {
     title: normaliseText(title),
+    links: [],
+    images,
+    totalLinks: 0,
+    totalImages: images.length,
+  };
+}
+
+function filterFooterGroupImages(group, matcher) {
+  if (!group) {
+    return null;
+  }
+
+  const seen = new Set();
+  const images = (Array.isArray(group.images) ? group.images : [])
+    .filter((image) => (typeof matcher === 'function' ? matcher(image) : true))
+    .filter((image) => image?.alt || image?.src)
+    .filter((image) => {
+      const key = `${image?.alt || ''}::${image?.src || ''}`;
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    });
+
+  return {
+    title: group.title,
     links: [],
     images,
     totalLinks: 0,
@@ -533,6 +637,20 @@ function extractRichTextBlocks($, containerSelector) {
     });
   });
   return blocks.filter((block) => block.text);
+}
+
+function combineRichTextBlocks(blocks) {
+  const sourceBlocks = Array.isArray(blocks) ? blocks.filter((block) => block?.text) : [];
+  if (sourceBlocks.length === 0) {
+    return [];
+  }
+
+  return [
+    {
+      html: sourceBlocks.map((block) => block.html || block.text || '').filter(Boolean).join('\n\n'),
+      text: sourceBlocks.map((block) => block.text || '').filter(Boolean).join('\n\n'),
+    },
+  ];
 }
 
 function resolveSiteRoot(siteRootOption) {
@@ -833,10 +951,17 @@ function classifyFooterTarget(footerTarget) {
   };
 }
 
+function normaliseFooterTargetName(value) {
+  return normaliseText(value)
+    .toLowerCase()
+    .replace(/\bbotton\b/g, 'bottom')
+    .replace(/\bapps\b/g, 'app');
+}
+
 function findFooterTargetGroupsByName(footerTarget, name) {
-  const expectedName = normaliseText(name).toLowerCase();
+  const expectedName = normaliseFooterTargetName(name);
   return footerTarget.orderedGroups.filter(
-    (item) => normaliseText(item?.name).toLowerCase() === expectedName
+    (item) => normaliseFooterTargetName(item?.name) === expectedName
   );
 }
 
@@ -1055,7 +1180,7 @@ function buildImportPlan({ mapping, localeCode, cmsLocaleCode, sample, headResul
   };
 }
 
-function buildHeaderFieldAwareGroups({ mapping, $, headerTarget }) {
+function buildHeaderFieldAwareGroups({ mapping, $, headerTarget, localeCode }) {
   const requirements = mapping.requirements?.header;
   if (!requirements) {
     return [];
@@ -1101,7 +1226,7 @@ function buildHeaderFieldAwareGroups({ mapping, $, headerTarget }) {
       sectionName: field.name,
       operations: [
         {
-          action: field.target ? 'update-existing-slot' : 'review-direct-value',
+          action: field.sourceValue && field.target ? 'update-existing-slot' : 'review-direct-value',
           field: field.name,
           slot: 1,
           source: { text: field.sourceValue },
@@ -1117,19 +1242,38 @@ function buildHeaderFieldAwareGroups({ mapping, $, headerTarget }) {
   const openAccountRule = findHeaderDirectFieldRule(requirements, 'Nav - Open an account');
   const searchRule = findHeaderDirectFieldRule(requirements, 'Nav - Search');
   const supportRule = findHeaderDirectFieldRule(requirements, 'Umbrella - Support');
+  const backButtonRule = findHeaderDirectFieldRule(requirements, 'Header - Megamenu - back');
   const languageRule = findHeaderDirectFieldRule(requirements, 'Umbrella - Language selector');
   const leftLinksRule = findHeaderDirectFieldRule(requirements, 'Umbrella - Left links');
 
   const loginSource = extractFirstLink($, getRuleSelector(loginRule, '.stx-ctas .button.button-bordered-primary'));
   const openAccountSource = extractFirstLink($, getRuleSelector(openAccountRule, '.stx-ctas .button.button-solid.button-primary'));
-  const searchSource = extractFirstLink(
-    $,
-    getRuleSelector(searchRule, '.stx-site-search, .stx-top-bar .stx-umbrella.right .desktop-hidden > a.stx-umbrella__link-icon')
-  );
+  const localeIsJp = String(localeCode || '').toLowerCase() === 'jp';
+  const searchSource = localeIsJp
+    ? extractFirstExistingLink($, searchRule?.selector, '.stx-site-search')
+    : extractFirstLink(
+        $,
+        getRuleSelector(
+          searchRule,
+          '.stx-site-search, .stx-top-bar .stx-umbrella.right .desktop-hidden > a.stx-umbrella__link-icon'
+        )
+      );
   const supportSource = extractFirstLink(
     $,
     getRuleSelector(supportRule, '.stx-top-bar .stx-umbrella.right .iconLinks > a.stx-umbrella__link-icon')
   );
+  const backButtonTarget = findTargetLink(
+    (item) => /header\s*-\s*megamenu\s*-\s*back/i.test(item.name) || /^back$/i.test(item.label)
+  );
+  const backButtonLabel = extractFirstText($, getRuleSelector(backButtonRule, '.stx-back-button--regional'));
+  const backButtonSource = backButtonLabel
+    ? {
+        label: backButtonLabel,
+        href: backButtonTarget?.href || '',
+        gtmName: backButtonTarget?.gtmName || '',
+        gtmContext: backButtonTarget?.gtmContext || '',
+      }
+    : null;
 
   const directLinkFields = [
     {
@@ -1151,6 +1295,11 @@ function buildHeaderFieldAwareGroups({ mapping, $, headerTarget }) {
       name: 'Umbrella - Support',
       source: supportSource,
       target: findTargetLink((item) => /support/i.test(item.label)),
+    },
+    {
+      name: 'Header - Megamenu - back',
+      source: backButtonSource,
+      target: backButtonTarget,
     },
   ];
 
@@ -1518,13 +1667,16 @@ function buildFooterSelectorConfig({ context, localeCode, fallbackAudit }) {
   const localeAudit = auditFile?.locales?.find((entry) => entry.locale === localeCode) || fallbackAudit || null;
   const sections = Array.isArray(localeAudit?.sections) ? localeAudit.sections : [];
   const byKey = new Map(sections.map((section) => [section.key, section]));
+  const localeIsJp = String(localeCode || '').toLowerCase() === 'jp';
 
   const selectors = {
     navLogin: pickBestSelector(byKey.get('footer_nav_login')),
     navOpenAccount: pickBestSelector(byKey.get('footer_nav_open_account')),
     navColumns: '#landing-footer-content .component.link-list.vertical, #landing-footer-content .link-list.vertical, #footer .component.link-list.vertical, #footer .link-list.vertical, .component.link-list.vertical',
     iconGroups: '#landing-footer-content .icon-link-list, #footer .icon-link-list, #footer .component.icon-link-list, .component.icon-link-list',
-    supportTexts: '#landing-footer-content .rich-text .component-content, #footer .rich-text .component-content, .component.rich-text .component-content',
+    supportTexts: localeIsJp
+      ? '#footer .component:nth-child(3) > .component-content > .row > .rich-text, #footer .component:nth-child(4) > .component-content > .row > .rich-text, #landing-footer-content .rich-text .component-content, #footer .rich-text .component-content, .component.rich-text .component-content'
+      : '#landing-footer-content .rich-text .component-content, #footer .rich-text .component-content, .component.rich-text .component-content',
     legalLinks: '#footer .horizontal .link-list-wrapper a, #landing-footer-content .horizontal .link-list-wrapper a, .horizontal .link-list-wrapper a',
     utilityLinks: '#footer .order-lg-last .link-list-wrapper a, #landing-footer-content .order-lg-last .link-list-wrapper a, .order-lg-last .link-list-wrapper a',
     contactHelpText: '#footer .component.rich-text .component-content p, #landing-footer-content .component.rich-text .component-content p, .component.rich-text .component-content p',
@@ -1716,31 +1868,15 @@ export async function collectGlobalElementsAnalysis(options = {}) {
     extractFirstLink($footer, footerSelectorConfig.selectors.navOpenAccount),
   ].filter(Boolean);
 
-  const footerPaymentMethodsSource = extractFooterGroupByTitle(
-    $footer,
-    footerSelectorConfig.selectors.iconGroups,
-    'We accept'
-  );
-  const footerAppDownloadsSource = extractFooterGroupByTitle(
-    $footer,
-    footerSelectorConfig.selectors.iconGroups,
-    'Download now'
-  );
+  const footerIconGroupSources = assignFooterIconGroupSources($footer, config.localeCode, footerSelectorConfig);
+  const footerPaymentMethodsSource = footerIconGroupSources.paymentMethods;
+  const footerAppDownloadsSource = footerIconGroupSources.appDownloads;
   const footerContactUsSource = extractFooterRichTextLinkGroupByTitle(
     $footer,
     footerSelectorConfig.selectors.contactHelpText,
     'Need help?'
   );
-  const footerSocialMediaSource = extractFooterGroupByTitle(
-    $footer,
-    footerSelectorConfig.selectors.iconGroups,
-    'Connect'
-  );
-  const footerContactLogoSource = extractFooterImagesGroup(
-    $footer,
-    footerSelectorConfig.selectors.contactLogoImages,
-    'Part of StoneX'
-  );
+  const footerSocialMediaSource = footerIconGroupSources.socialMedia;
   const footerLegalLinksSource = extractFooterLinksGroup(
     $footer,
     footerSelectorConfig.selectors.legalLinks,
@@ -1837,15 +1973,8 @@ export async function collectGlobalElementsAnalysis(options = {}) {
       (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links, ${item.images.length} images)`
     ),
     orderedComparison(
-      'Footer sub 5 - Contact logo - Part of StoneX',
-      footerContactLogoSource ? [footerContactLogoSource] : [],
-      findFooterTargetGroupsByName(footerTarget, 'Footer sub 5 - Contact logo - Part of StoneX'),
-      (item) => `${item.title} (${item.totalLinks} links, ${item.totalImages} images)`,
-      (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links, ${item.images.length} images)`
-    ),
-    orderedComparison(
       'Footer rich text support blocks',
-      extractRichTextBlocks($footer, footerSelectorConfig.selectors.supportTexts),
+      combineRichTextBlocks(extractRichTextBlocks($footer, footerSelectorConfig.selectors.supportTexts)),
       footerTarget.orderedGroups.filter((item) => item.description),
       (item) => item.text,
       (item) => `${item.name}${item.description ? ` / ${item.description}` : ''}`
@@ -1876,7 +2005,7 @@ export async function collectGlobalElementsAnalysis(options = {}) {
     headerResults: {
       direct: headerDirect,
       ordered: headerOrdered,
-      fieldAware: buildHeaderFieldAwareGroups({ mapping: context.mapping, $, headerTarget }),
+      fieldAware: buildHeaderFieldAwareGroups({ mapping: context.mapping, $, headerTarget, localeCode: config.localeCode }),
     },
     footerResults: { ordered: footerOrdered, selectorAudit: footerSelectorAudit },
   };
