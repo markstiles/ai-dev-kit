@@ -14,6 +14,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
+    "start": "tsx src/index.ts",
     "clean": "rm -rf dist",
     "test": "jest",
     "test:watch": "jest --watch",
@@ -28,17 +29,18 @@
     "commander": "^11.1.0",
     "culori": "^4.0.2",
     "dotenv": "^17.4.1",
-    "ts-morph": "^27.0.2",
-    "zod": "^3.25.76",
     "playwright": "^1.59.1",
     "playwright-extra": "^4.3.6",
-    "puppeteer-extra-plugin-stealth": "^2.11.2"
+    "puppeteer-extra-plugin-stealth": "^2.11.2",
+    "ts-morph": "^27.0.2",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",
     "@types/node": "^20.10.5",
     "jest": "^29.7.0",
     "ts-jest": "^29.3.4",
+    "tsx": "^4.22.3",
     "typescript": "^5.3.3"
   },
   "engines": {

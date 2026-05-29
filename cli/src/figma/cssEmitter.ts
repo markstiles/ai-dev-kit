@@ -26,6 +26,7 @@ import { convertColor } from './valueConverters/color';
 import { convertDimensionToRem } from './valueConverters/dimension';
 import { convertFontFamily } from './valueConverters/fontFamily';
 import { convertLineHeight } from './valueConverters/lineHeight';
+import { computeFluidClamp } from './valueConverters/fluidClamp';
 
 export interface EmitOptions {
   remBase?: number;
@@ -86,8 +87,13 @@ export function collectDeclarations(
   darkColorsOnly: boolean
 ): EmittedDeclaration[] {
   const out: EmittedDeclaration[] = [];
+  const paletteSet = new Set<string>(doc.paletteCollections ?? []);
 
   for (const [collectionName, collection] of Object.entries(doc.collections)) {
+    // Skip palette collections — they exist in doc.collections for alias
+    // resolution but should never contribute CSS variables directly.
+    if (paletteSet.has(collectionName)) continue;
+
     const modeId = resolveModeId(doc, themeName, collectionName);
     if (!modeId) continue; // collection not represented in this theme
 
@@ -121,7 +127,354 @@ export function collectDeclarations(
     }
   }
 
+  // Post-process: inject text-vxa responsive font-size + line-height clamp()
+  // declarations derived from the "Tailwind CSS Font Classes" collection.
+  if (!darkColorsOnly) {
+    injectTextVxaDeclarations(out, doc, themeName, options);
+  }
+
+  // Post-process: inject computed --vxa-font-size-{name}-fluid clamp() variables
+  // for any min/max pairs discovered in the declarations above.
+  injectFluidClampDeclarations(out, doc, options);
+
+  // Post-process: compute unitless --vxa-line-height-{name} values for semantic
+  // fluid sizes using one of three strategies (see injectLineHeightDeclarations).
+  injectLineHeightDeclarations(out, doc, options);
+
   return out;
+}
+
+/**
+ * Scan the collected declarations for `--vxa-font-size-{name}-min` /
+ * `--vxa-font-size-{name}-max` pairs, read the `breakpoint/sm` and
+ * `breakpoint/xl` viewport widths from the token document, and push a
+ * computed `--vxa-font-size-{name}-fluid: clamp(...)` declaration for each
+ * complete pair.
+ *
+ * The injection is skipped silently when breakpoint vars are absent (e.g.
+ * during unit tests with minimal fixtures).
+ */
+function injectFluidClampDeclarations(
+  decls: EmittedDeclaration[],
+  doc: TokenDocument,
+  options: EmitOptions
+): void {
+  const remBase = options.remBase ?? 16;
+
+  const minWidthRem = resolveBreakpointRem(doc, 'breakpoint/sm', remBase);
+  const maxWidthRem = resolveBreakpointRem(doc, 'breakpoint/xl', remBase);
+  if (minWidthRem === null || maxWidthRem === null) return;
+
+  // Index min/max rem values keyed by base name.
+  const minMap = new Map<string, number>();
+  const maxMap = new Map<string, number>();
+
+  for (const d of decls) {
+    const minMatch = d.property.match(/^--vxa-font-size-(.+)-min$/);
+    const maxMatch = d.property.match(/^--vxa-font-size-(.+)-max$/);
+    if (minMatch) {
+      const remVal = parseFloat(d.value);
+      if (!isNaN(remVal)) minMap.set(minMatch[1], remVal);
+    }
+    if (maxMatch) {
+      const remVal = parseFloat(d.value);
+      if (!isNaN(remVal)) maxMap.set(maxMatch[1], remVal);
+    }
+  }
+
+  for (const [baseName, minSizeRem] of minMap) {
+    // Text VXA clamp entries are computed by injectTextVxaDeclarations.
+    if (baseName.startsWith('vxa-')) continue;
+    const maxSizeRem = maxMap.get(baseName);
+    if (maxSizeRem === undefined) continue;
+
+    const clampValue = computeFluidClamp({
+      minSizeRem,
+      maxSizeRem,
+      minWidthRem,
+      maxWidthRem,
+    });
+    decls.push({
+      group: 'Typography — Font Sizes',
+      groupOrder: 61,
+      property: `--vxa-font-size-${baseName}-fluid`,
+      value: clampValue,
+    });
+  }
+}
+
+/**
+ * Compute unitless line-height values for semantic fluid font sizes.
+ *
+ * Runs after injectFluidClampDeclarations so the maxMap is populated.
+ * Three strategies by priority:
+ *
+ *   Case 2 — lineHeight/{name}-min AND lineHeight/{name}-max both exist in
+ *             declarations → produce a fluid clamp() (same formula as font-size).
+ *
+ *   Case 1 — lineHeight/{name} exists (single value) → unitless = lhRem / maxRem.
+ *             Replaces the existing rem declaration in-place.
+ *
+ *   Case 3 — no lineHeight token at all → unitless = (maxRem + 0.5) / maxRem
+ *             (adds 0.5rem ≈ 8px comfortable leading above the max size).
+ *             Adds a new declaration.
+ */
+function injectLineHeightDeclarations(
+  decls: EmittedDeclaration[],
+  doc: TokenDocument,
+  options: EmitOptions
+): void {
+  const remBase = options.remBase ?? 16;
+
+  // Build index of max font-size values for semantic fluid sizes.
+  const maxFsMap = new Map<string, number>();
+  for (const d of decls) {
+    const m = d.property.match(/^--vxa-font-size-(.+)-max$/);
+    if (m) {
+      const remVal = parseFloat(d.value);
+      if (!isNaN(remVal)) maxFsMap.set(m[1], remVal);
+    }
+  }
+  if (maxFsMap.size === 0) return;
+
+  // Index existing line-height declarations by base name.
+  const lhMinMap = new Map<string, EmittedDeclaration>();
+  const lhMaxMap = new Map<string, EmittedDeclaration>();
+  const lhMap = new Map<string, EmittedDeclaration>();
+  for (const d of decls) {
+    const minM = d.property.match(/^--vxa-line-height-(.+)-min$/);
+    const maxM = d.property.match(/^--vxa-line-height-(.+)-max$/);
+    const baseM = d.property.match(/^--vxa-line-height-(.+)$/);
+    if (minM) lhMinMap.set(minM[1], d);
+    else if (maxM) lhMaxMap.set(maxM[1], d);
+    else if (baseM) lhMap.set(baseM[1], d);
+  }
+
+  // Resolve viewport breakpoints for Case 2 clamp.
+  const minWidthRem = resolveBreakpointRem(doc, 'breakpoint/sm', remBase);
+  const maxWidthRem = resolveBreakpointRem(doc, 'breakpoint/xl', remBase);
+
+  for (const [baseName, maxFsRem] of maxFsMap) {
+    // Text VXA line-heights are computed by injectTextVxaDeclarations.
+    if (baseName.startsWith('vxa-')) continue;
+    const lhMin = lhMinMap.get(baseName);
+    const lhMax = lhMaxMap.get(baseName);
+    const lhBase = lhMap.get(baseName);
+
+    if (lhMin && lhMax && minWidthRem !== null && maxWidthRem !== null) {
+      // Case 2: fluid clamp for line-height.
+      const minLhRem = parseFloat(lhMin.value);
+      const maxLhRem = parseFloat(lhMax.value);
+      if (!isNaN(minLhRem) && !isNaN(maxLhRem)) {
+        decls.push({
+          group: 'Typography — Line Heights',
+          groupOrder: 62,
+          property: `--vxa-line-height-${baseName}-fluid`,
+          value: computeFluidClamp({
+            minSizeRem: minLhRem,
+            maxSizeRem: maxLhRem,
+            minWidthRem,
+            maxWidthRem,
+          }),
+        });
+      }
+    } else if (lhBase) {
+      // Case 1: single line-height — replace rem value with unitless ratio.
+      const lhRem = parseFloat(lhBase.value);
+      if (!isNaN(lhRem) && maxFsRem !== 0) {
+        const unitless = lhRem / maxFsRem;
+        lhBase.value = Number(unitless.toFixed(6)).toString();
+      }
+    } else {
+      // Case 3: no line-height token — derive from max font-size + 0.5rem.
+      const unitless = (maxFsRem + 0.5) / maxFsRem;
+      decls.push({
+        group: 'Typography — Line Heights',
+        groupOrder: 62,
+        property: `--vxa-line-height-${baseName}`,
+        value: Number(unitless.toFixed(6)).toString(),
+      });
+    }
+  }
+}
+
+/**
+ * The well-known name of the Figma collection that maps each text-vxa utility
+ * size to base-scale font-size / line-height aliases across responsive modes.
+ */
+const TEXT_VXA_COLLECTION = 'Tailwind CSS Font Classes';
+
+/**
+ * Process the "Tailwind CSS Font Classes" collection to inject text-vxa
+ * responsive font-size and line-height declarations.
+ *
+ * For each fontSize/{size} (and matching lineHeight/{size}) in the collection:
+ *   - Resolve the per-mode alias to a raw px value.
+ *   - Determine min/max values:
+ *       • If the XS-mode value equals the MD-mode value, use the MD breakpoint
+ *         as the lower bound so the computed clamp reaches the correct value at
+ *         the MD viewport (per-spec: "keep expected look").
+ *       • Otherwise use the XS breakpoint as the lower bound.
+ *       • The XL breakpoint is always the upper bound.
+ *   - Emit `--vxa-font-size-vxa-{size}-min`, `-max`, and the clamp.
+ *   - Emit `--vxa-line-height-vxa-{size}-min`, `-max`, and the clamp.
+ */
+function injectTextVxaDeclarations(
+  decls: EmittedDeclaration[],
+  doc: TokenDocument,
+  themeName: string,
+  options: EmitOptions
+): void {
+  const collection = doc.collections[TEXT_VXA_COLLECTION];
+  if (!collection) return;
+
+  const remBase = options.remBase ?? 16;
+  const modeIds = collection.modes;
+  if (modeIds.length < 3) return;
+
+  const xsModeId = modeIds[0]; // XS, SM
+  const mdModeId = modeIds[1]; // MD, LG
+  const xlModeId = modeIds[2]; // XL, 2XL, 3XL
+
+  const xsBreakpoint = resolveBreakpointRem(doc, 'breakpoint/xs', remBase);
+  const mdBreakpoint = resolveBreakpointRem(doc, 'breakpoint/md', remBase);
+  const xlBreakpoint = resolveBreakpointRem(doc, 'breakpoint/xl', remBase);
+  if (xsBreakpoint === null || mdBreakpoint === null || xlBreakpoint === null) return;
+
+  // Use any theme for alias resolution — font sizes are brand-independent.
+  const resolveTheme = themeName;
+
+  const resolveToRem = (
+    variable: Variable,
+    modeId: string
+  ): number | null => {
+    const raw = variable.valuesByMode[modeId];
+    if (!raw) return null;
+    try {
+      const resolved = resolveAlias(raw, TEXT_VXA_COLLECTION, resolveTheme, doc);
+      if (
+        resolved.kind !== 'raw' ||
+        !('value' in resolved) ||
+        typeof resolved.value !== 'number'
+      ) {
+        return null;
+      }
+      return resolved.value / remBase;
+    } catch {
+      return null;
+    }
+  };
+
+  const emitClampTriple = (
+    prefix: string,
+    sizeName: string,
+    group: string,
+    groupOrder: number,
+    xsRem: number,
+    mdRem: number,
+    xlRem: number
+  ): void => {
+    const usesMdAsMin = xsRem === mdRem;
+    const minRem = usesMdAsMin ? mdRem : xsRem;
+    const minBreakpoint = usesMdAsMin ? mdBreakpoint : xsBreakpoint;
+    const maxRem = xlRem;
+
+    decls.push({
+      group,
+      groupOrder,
+      property: `${prefix}${sizeName}-min`,
+      value: convertDimensionToRem(minRem * remBase, { remBase }),
+    });
+    decls.push({
+      group,
+      groupOrder,
+      property: `${prefix}${sizeName}-max`,
+      value: convertDimensionToRem(maxRem * remBase, { remBase }),
+    });
+
+    if (minRem !== maxRem) {
+      decls.push({
+        group,
+        groupOrder,
+        property: `${prefix}${sizeName}`,
+        value: computeFluidClamp({
+          minSizeRem: minRem,
+          maxSizeRem: maxRem,
+          minWidthRem: minBreakpoint,
+          maxWidthRem: xlBreakpoint,
+        }),
+      });
+    } else {
+      // No scaling — fixed value.
+      decls.push({
+        group,
+        groupOrder,
+        property: `${prefix}${sizeName}`,
+        value: convertDimensionToRem(minRem * remBase, { remBase }),
+      });
+    }
+  };
+
+  // Process fontSize/* and lineHeight/* in the collection.
+  for (const [varName, variable] of Object.entries(collection.variables)) {
+    if (!varName.startsWith('fontSize/')) continue;
+    const sizeName = varName.slice('fontSize/'.length);
+
+    const xsRem = resolveToRem(variable, xsModeId);
+    const mdRem = resolveToRem(variable, mdModeId);
+    const xlRem = resolveToRem(variable, xlModeId);
+    if (xsRem === null || mdRem === null || xlRem === null) continue;
+
+    emitClampTriple(
+      '--vxa-font-size-',
+      sizeName,
+      'Typography \u2014 Text VXA',
+      66,
+      xsRem,
+      mdRem,
+      xlRem
+    );
+
+    // Matching lineHeight.
+    const lhVar = collection.variables[`lineHeight/${sizeName}`];
+    if (!lhVar) continue;
+    const lhXs = resolveToRem(lhVar, xsModeId);
+    const lhMd = resolveToRem(lhVar, mdModeId);
+    const lhXl = resolveToRem(lhVar, xlModeId);
+    if (lhXs === null || lhMd === null || lhXl === null) continue;
+
+    emitClampTriple(
+      '--vxa-line-height-',
+      sizeName,
+      'Typography \u2014 Text VXA',
+      66,
+      lhXs,
+      lhMd,
+      lhXl
+    );
+  }
+}
+
+/**
+ * Look up a `breakpoint/*` variable anywhere in the token document and return
+ * its value converted to rem. Returns `null` if the variable is not found.
+ */
+function resolveBreakpointRem(
+  doc: TokenDocument,
+  variableName: string,
+  remBase: number
+): number | null {
+  for (const collection of Object.values(doc.collections)) {
+    const variable = collection.variables[variableName];
+    if (!variable || variable.type !== 'FLOAT') continue;
+    const modeId = Object.keys(variable.valuesByMode)[0];
+    if (!modeId) continue;
+    const val = variable.valuesByMode[modeId];
+    if (val.kind === 'raw' && 'value' in val && typeof val.value === 'number') {
+      return val.value / remBase;
+    }
+  }
+  return null;
 }
 
 function resolveAndConvert(
@@ -180,7 +533,7 @@ function convertFloat(
     return formatOpacity(value);
   }
   if (variableName.startsWith('lineHeight/')) {
-    return convertLineHeight(value, { remBase: options.remBase });
+    return convertLineHeight(value, { remBase: options.remBase, variableName });
   }
   // All other dimensional FLOATs (fontSize, spacing, radius, container,
   // breakpoint, letterSpacing, blur, borderWidth, width/height scales).

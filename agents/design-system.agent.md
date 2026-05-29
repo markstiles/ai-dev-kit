@@ -19,12 +19,56 @@ You orchestrate the design-system sync pipeline. You do not extract tokens, edit
 - `fileKey` — optional Figma file key. If absent, resolve from `.solution/project-config.json`.
 - `mode` — optional run mode. `token-only` runs only `preflight → tokens → fonts → textUtility` and exits before `baseComponents`. Default: `full`.
 - `componentSync` — optional comma-separated component names (e.g., `Button,Alert`). If absent, `baseComponents` is **skipped** automatically. Pass `all` to sync every discovered component.
+- `resync` — optional boolean. If `true`, skip the resume-or-start-over prompt and go straight to start-over (reset all phases).
+- `fromPhase` — optional phase name (e.g., `tokens`, `fonts`, `fetch`). If provided, reset that phase and every phase after it to `pending`, then start the loop from there. Accepts common aliases: `tokenExtraction` → `tokens`, `colorExtraction` → `tokens`, `fontSync` → `fonts`.
 
 ## Pre-check — state file exists
 
+Phase order for reference: `preflight → fetch → tokens → fonts → textUtility → baseComponents → componentRules`
+
 1. Check `.solution/design-system-state.json`.
-2. If missing → run `vxa design-system:state init --file-key <key>` and report what it produced.
+2. If missing → run `node "$HOME/.copilot/cli/bin/cli.js" design-system:state init --file-key <key>` and report what it produced. Then continue to **Start run report**.
 3. If present → read it. The CLI lazily migrates v1 → v2 on read (injects `phases.fetch`, bumps `schemaVersion`). If `schemaVersion` is greater than `2`, stop with: `"State file uses schemaVersion N — this orchestrator only supports v2. Update the agent."`
+4. **FileKey mismatch** — if the resolved `fileKey` differs from `state.fileKey`, do NOT prompt. Re-init automatically:
+   ```bash
+   node "$HOME/.copilot/cli/bin/cli.js" design-system:state init --file-key <newKey> --force
+   ```
+   Report: `"FileKey changed (<old> → <new>) — all phases reset. Starting from scratch."` Then continue to **Start run report**.
+5. **`fromPhase` provided** — if the `fromPhase` input is set, resolve it to a canonical phase name (apply aliases: `tokenExtraction`/`colorExtraction` → `tokens`; `fontSync` → `fonts`). Reset that phase and every phase that follows it:
+   ```bash
+   # Example: fromPhase=tokens resets tokens, fonts, textUtility, baseComponents, componentRules
+   node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase <fromPhase> --status pending
+   node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase <every phase after fromPhase> --status pending
+   # ... repeat for each subsequent phase in order
+   ```
+   Report: `"Phases reset from <fromPhase> onward — resuming pipeline there."` Then continue to **Start run report** (the loop will naturally start at the first pending phase).
+6. **Same fileKey, no `fromPhase`, no `resync`** — **prompt the user** using `vscode_askQuestions`:
+
+   ```json
+   {
+     "questions": [{
+       "header": "resumeOrStartOver",
+       "question": "A previous sync exists for this file key. Resume where it left off, or start over from scratch?",
+       "options": [
+         { "label": "Resume — pick up from the last incomplete phase", "recommended": true },
+         { "label": "Start over — reset all phases and re-sync everything" }
+       ]
+     }]
+   }
+   ```
+
+   - **Resume** (or user dismisses) → continue to **Start run report** with current state intact.
+   - **Start over** (or `resync === true`) → reset all phases before continuing:
+     ```bash
+     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase preflight --status pending
+     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase fetch --status pending
+     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase tokens --status pending
+     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase fonts --status pending
+     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase textUtility --status pending
+     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase baseComponents --status pending
+     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase componentRules --status pending
+     ```
+     Report: `"All phases reset — starting sync from scratch."` Then continue to **Start run report**.
 
 ## Start run report
 
@@ -313,5 +357,5 @@ Run report: .solution/runs/<runId>.json
 9. **`baseComponents.status === 'complete'` is independent of completed-vs-discovered counts.** The phase can read complete with `completed.length < discovered.length` and `skipped.length > discovered.length`. The orchestrator does not auto-reopen — re-syncing remaining components is a manual, explicit action.
 10. **`componentRules` has per-file idempotency.** The phase generates four docs (`colors`, `spacing`, `typography`, `components`). Each file is skipped individually if it already exists; the phase is complete only when all four are present on disk. To force a regen of any file, delete it before running the phase.
 11. **Phase ownership of instruction docs.** The `tokens` phase writes theme CSS only — it does not write `*.instructions.md` files. The `componentRules` phase owns all four design-system instruction docs (`colors`, `spacing`, `typography`, `components`) and runs `audit:instruction-docs` as its blocking gate. If a state file from a prior run shows `phases.tokens.instructionFiles=[...]`, that field is legacy; it is no longer written.
-12. **Spacing is the sole source of spacing-behavior CSS.** The `spacing/*` collection is the only path that feeds `--spacing-*` in `inline.css`. Width, height, min-width, and max-width token collections resolve through their own namespaces (`--width-*`, `--height-*`, `--min-width-*`, `--max-width-*`) and do NOT contribute to the spacing contract. Never merge sizing tokens into the spacing namespace.
+12. **Sizing tokens merge into `--spacing-*` for utility generation.** All sizing collections (`width/*`, `height/*`, `minWidth/*`, `maxWidth/*`) and `spacing/*` feed `--spacing-*` in `inline.css` because `--spacing-*` is the sole Tailwind v4 namespace that drives `w-*`, `h-*`, `min-w-*`, `max-w-*`, `p-*`, `m-*`, and `gap-*` utilities. Theme CSS preserves the original namespace (`--vxa-width-*`, `--vxa-height-*`, `--vxa-min-width-*`, `--vxa-max-width-*`) for direct `var()` usage. The `container/*` collection maps to `--container-*` for responsive breakpoint utilities only — it is NOT used for max-width sizing tokens. Tokens without a valid Tailwind v4 namespace (border widths, opacity, disabled) are skipped from `inline.css` because they are covered by Tailwind built-ins (`border-<n>px`, `opacity-<n>%`) or are not valid Tailwind concepts. Deduplication: when a Figma token produces a `--spacing-*` entry whose name already exists from a prior collection, the first writer wins silently.
 13. **Only the `fetch` and `baseComponents` phases may call Figma MCP tools.** Token-transform phases (`tokens`, `fonts`, `textUtility`) read exclusively from `.solution/collections/*.json`. If a token transformer hits a Figma MCP call, the orchestrator's role is to stop and report — not to retry.

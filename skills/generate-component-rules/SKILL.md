@@ -18,7 +18,8 @@ One unit of the Ralph loop driven by `@DesignSystem`. Generates the four design-
 Read `.solution/design-system-state.json`:
 - Confirm `phases.tokens.status === "complete"` (token JSON must exist).
 - Confirm `phases.baseComponents.status` is `complete` or `skipped`.
-- Pull `docsDir` from the state file. Default: `instructions/design-system/`.
+- Pull `docsDir` from the state file. Default: `<projectRoot>/instructions/design-system/` (where `projectRoot` is the CWD where the sync is running).
+- **Validate `docsDir`:** if the resolved path falls outside the project root (e.g. it points into `$HOME/.copilot/`), discard it and use the default. Log a warning: `"⚠️ docsDir in state points outside project root — using default."`
 
 Read `.solution/figma-tokens.json` — this is the source of truth for every token-table emission below. If it is missing or empty, stop and report: `"figma-tokens.json missing — re-run the tokens phase before componentRules."`
 
@@ -29,7 +30,7 @@ Read `.solution/figma-tokens.json` — this is the source of truth for every tok
 Read the current token hash from state:
 
 ```bash
-npx vxa design-system:state get --field phases.tokens.tokenHash
+node "$HOME/.copilot/cli/bin/cli.js" design-system:state get --field phases.tokens.tokenHash
 ```
 
 Store it as `CURRENT_TOKEN_HASH`.
@@ -54,7 +55,7 @@ For each file, apply this logic:
 After writing each doc, record the token hash so future runs can use it:
 
 ```bash
-npx vxa design-system:state set --phase componentRules \
+node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase componentRules \
   --field lastTokenHash="<CURRENT_TOKEN_HASH>"
 ```
 
@@ -102,6 +103,15 @@ Theme files define the values; `inline.css` maps them to Tailwind.
 import { getColorClassNamesCva } from '@/lib/utils/colorSchemeCva';
 const { bgClass, textClass } = getColorClassNamesCva(colorScheme);
 ```
+
+### Anti-patterns
+- ❌ Never use arbitrary OKLCH values inline: `bg-[oklch(50%_0.2_180)]`
+- ❌ Never use hex colors: `bg-[#FF0000]`
+- ❌ Never use RGB/HSL: `bg-[rgb(255,0,0)]`
+- ❌ Never use default Tailwind palette classes: `bg-sky-600`, `bg-blue-500`, `bg-gray-900`, `text-slate-700` etc. — these bypass the project's brand tokens entirely
+- ❌ Never interpolate token names into class strings: `bg-${color}-600`, `text-${tone}-800` — Tailwind's scanner cannot detect dynamically-constructed class names and the CSS will never be generated
+- ✅ Always use semantic token utilities: `bg-primary`, `text-foreground`, `border-border`
+- ✅ For runtime color switching, use CSS variables directly: `bg-[var(--primary)]` is safe because the full string is static
 ```
 
 ### Step 3 — Write `spacing.instructions.md`
@@ -144,7 +154,20 @@ For border radius, always use the named token utility (`rounded-default`, `round
 
 ### Step 4 — Write `typography.instructions.md`
 
-Pull every `fontSize/*`, `lineHeight/*`, `fontWeight/*`, and `fontFamily/*` variable from `.solution/figma-tokens.json`. Emit one column per detected brand mode for the family table.
+Pull every `fontSize/*`, `lineHeight/*`, `fontWeight/*`, and `fontFamily/*` variable from `.solution/figma-tokens.json`. For the **fluid type scale** min/max values and unitless line-height ratios, read them from the generated `brand-a.css` theme file — it is the authoritative source because the CLI may apply rounding and normalization not present in the raw token JSON.
+
+> **Source priority:** `brand-a.css` > `figma-tokens.json` for any fluid clamp value or unitless line-height ratio. Never use hardcoded values from this SKILL template — always read the live CSS.
+
+**Dual typography API.** Emit BOTH the legacy `text-vxa-*` type scale (from `text-vxa.css` / static `--vxa-font-size-*` tokens) AND the new fluid utilities. The `text-vxa-*` classes remain the standard for existing components; fluid classes are preferred for new components.
+
+**Include `body-xs`.** This utility (`text-body-xs-fluid`) must always appear in the fluid table.
+
+The `## Type Scale` section must contain ALL `--vxa-font-size-*` tokens from `brand-a.css` (audit requirement). Emit three tables:
+1. The legacy `text-vxa-*` rows (Size | Value | VXA Class) — one row per static `--vxa-font-size-*` token
+2. The fluid utility rows (Tailwind Class | Min Size | Max Size | Use For) under a `### Fluid Utilities` subheading
+3. A "Full token reference" table with every remaining `--vxa-font-size-*` token (static sizes + fluid min/max variants)
+
+The `## Line Height` section must contain ALL `--vxa-line-height-*` tokens — both the static rem-valued entries AND the unitless fluid ratios (e.g., `line-height-heading-a: 1.1`).
 
 ```markdown
 ---
@@ -157,29 +180,82 @@ generatedDate: "{YYYY-MM-DD}"
 
 ## Type Scale
 
-| Size | px | rem | Line Height | VXA Class |
+| Size | Value | VXA Class |
+|---|---|---|
+<!-- ... all static font-size-* tokens as: size | rem value | text-vxa-{size} ... -->
+
+### Fluid Utilities (preferred for new components)
+
+Single class, line-height included automatically via companion variable:
+
+| Tailwind Class | Min Size | Max Size | Line Height (unitless) | Use For |
 |---|---|---|---|---|
-| 2xs | 10 | 0.625rem | 12px | text-vxa-2xs |
-<!-- ... all font sizes ... -->
+| text-heading-a-fluid | {heading-a-min}rem | {heading-a-max}rem | {heading-a-lh-unitless} | H1, hero headings |
+| text-heading-b-fluid | {heading-b-min}rem | {heading-b-max}rem | {heading-b-lh-unitless} | H2 headings |
+| text-heading-c-fluid | {heading-c-min}rem | {heading-c-max}rem | {heading-c-lh-unitless} | H3 headings |
+| text-body-lg-fluid | {body-lg-min}rem | {body-lg-max}rem | {body-lg-lh-unitless} | Lead / large body |
+| text-body-base-fluid | {body-base-min}rem | {body-base-max}rem | {body-base-lh-unitless} | Standard body text |
+| text-body-sm-fluid | {body-sm-min}rem | {body-sm-max}rem | {body-sm-lh-unitless} | Small text, labels |
+| text-body-xs-fluid | {body-xs-min}rem | {body-xs-max}rem | {body-xs-lh-unitless} | Captions, legal |
+
+Full `--vxa-font-size-*` token reference:
+
+| Token | Value |
+|---|---|
+<!-- ... all static font-size-* tokens (e.g. font-size-2xs, font-size-xs, ..., font-size-10xl) ... -->
+<!-- ... all fluid font-size-*-min and font-size-*-max tokens ... -->
+<!-- (do NOT include the -fluid entries here — they are already above) -->
+
+## Line Height
+
+| Token | Value |
+|---|---|
+<!-- ... all static --vxa-line-height-* tokens (rem-valued) ... -->
+<!-- ... all fluid --vxa-line-height-* tokens (unitless ratios, e.g. line-height-heading-a: 1.1) ... -->
 
 ## Font Families
 
 | Role | CSS Variable | Tailwind Class |
 |---|---|---|
-| heading | --vxa-font-family-heading | font-heading |
+| accent | --vxa-font-family-accent | font-accent |
 | body | --vxa-font-family-body | font-body |
-<!-- ... -->
+| heading | --vxa-font-family-heading | font-heading |
+| informational | --vxa-font-family-informational | font-informational |
 
-### Resolved Families per Brand
+## Font Weights
 
-| Role | brand-a | brand-b |
-|---|---|---|
-| heading | Poppins | Open Sans |
-<!-- ... one column per brand mode ... -->
+| Token | Value |
+|---|---|
+<!-- ... all --vxa-font-weight-* tokens from brand-a.css ... -->
+
+## Letter Spacing
+
+| Token | Value |
+|---|---|
+<!-- ... all --vxa-letter-spacing-* tokens from brand-a.css ... -->
 
 ## Usage
-Always use `text-vxa-*` classes for font sizing. Never use bare `text-sm`, `text-xl`.
-The VXA utilities include responsive adjustments at `md:` and `xl:` — do not stack manual breakpoint overrides.
+Use `text-vxa-*` classes for font sizing in existing components. For new components, prefer the **single-class** fluid pattern (`text-heading-a-fluid`, etc.) which includes line-height automatically. Never use bare `text-sm`, `text-xl`.
+The `text-vxa-*` utilities include responsive adjustments at `md:` and `xl:` — do not stack manual breakpoint overrides. Fluid classes use `clamp()` to scale continuously between `sm` (44rem) and `xl` (80rem) breakpoints.
+
+## Fluid Typography
+
+For new components, use the single-class fluid pattern — line-height is included automatically:
+```html
+<h1 class="text-heading-a-fluid font-heading">...</h1>
+<p class="text-body-base-fluid font-body">...</p>
+```
+
+Available fluid utilities:
+| Tailwind Class | Min Size | Max Size | Use For |
+|---|---|---|---|
+| text-heading-a-fluid | {min}rem | {max}rem | H1, hero headings |
+| text-heading-b-fluid | {min}rem | {max}rem | H2 headings |
+| text-heading-c-fluid | {min}rem | {max}rem | H3 headings |
+| text-body-lg-fluid | {min}rem | {max}rem | Lead / large body |
+| text-body-base-fluid | {min}rem | {max}rem | Standard body text |
+| text-body-sm-fluid | {min}rem | {max}rem | Small text, labels |
+| text-body-xs-fluid | {min}rem | {max}rem | Captions, legal |
 ```
 
 ### Step 5 — Run the instruction-doc audit gate
@@ -187,7 +263,7 @@ The VXA utilities include responsive adjustments at `md:` and `xl:` — do not s
 Before writing `components.instructions.md`, validate the three token docs:
 
 ```bash
-npx vxa audit:instruction-docs
+node "$HOME/.copilot/cli/bin/cli.js" audit:instruction-docs
 ```
 
 `audit:instruction-docs` enforces that `colors.instructions.md`, `typography.instructions.md`, and `spacing.instructions.md` contain a row for every `--vxa-*` token in the generated theme CSS. Missing rows mean a doc was sampled/truncated and must be regenerated to full per-token-per-mode coverage.
@@ -204,12 +280,14 @@ Call `create_design_system_rules` (or the equivalent codebase-rules generator av
    - shared `cn()` / `cva()` usage
    - import conventions
 2. Read the three token docs just written (Steps 2–4).
-3. Read `inline.css` and `text-vxa.css` for the actual Tailwind utility surface.
+4. Read `inline.css` and `text-vxa.css` for the actual Tailwind utility surface.
 4. Synthesize a `components.instructions.md` that documents:
    - When to use each shadcn primitive
    - CVA variant conventions
    - Token usage rules (referencing the three docs above)
-   - Anti-patterns (e.g., `text-vxa-sm` + `leading-5`, arbitrary-value classes, `rounded-full` on non-circular elements)
+   - Anti-patterns (e.g., `text-vxa-sm` + `leading-5`, arbitrary-value classes, `rounded-full` on non-circular elements, `bg-sky-600` default-palette leakage, dynamic class interpolation `bg-${color}-600`, bare `outline-none` without a `focus-visible:ring-*` replacement, conflicting utilities like `grid flex` or `w-full w-64` on the same element)
+   - A **"Dynamic classes"** section explaining that Tailwind detects classes through plain-text scanning and cannot detect string interpolation (`bg-${color}-600`). CVA is the required solution because `cva()` variant maps appear as complete static strings that the scanner finds. The safe runtime alternative for CSS variable switching is `bg-[var(--token-name)]`.
+   - An **"Accessibility"** section covering: (a) never use bare `outline-none` without replacing it with a visible `focus-visible:ring-2 focus-visible:ring-{token}` — bare outline removal makes interactive elements keyboard-invisible; (b) always pair `hover:*` states with `focus-visible:*` equivalents; (c) touch targets should use explicit `min-h-*`/`min-w-*` rather than relying on padding alone.
 
 Write the output to `<docsDir>/components.instructions.md`.
 
@@ -257,3 +335,4 @@ Phase 1.9 — Component & token rules:
 3. The `audit:instruction-docs` gate (Step 5) is BLOCKING — never advance the phase to `complete` while it reports errors.
 4. The four-file gate (Step 7) is BLOCKING — `instructionFiles` in the state write MUST be a four-entry array; passing fewer than four is forbidden.
 5. Always advance `phases.componentRules` to `complete` before exiting.
+6. **Do NOT create a helper script.** Write the instruction docs directly — do not write a `.mjs`, `.ts`, or any other helper script to generate them. Every instruction file must be written inline by this skill using the `create_file` / `replace_string_in_file` tools. Subagent-generated scripts are not tracked, not tested, and will diverge. If a reusable generator is ever desired, it belongs in `packages/cli/src/` as a proper CLI command.

@@ -101,9 +101,9 @@ When developing CSS class properties in code, implement responsive design with c
 // Container queries - CRITICAL
 className="@container"
 
-// Typography - Use VXA classes
-className="text-vxa-2xl font-semibold"    // For headings
-className="text-vxa-base"                 // For body text
+// Typography - Use fluid classes (single-class, line-height included)
+className="text-heading-b-fluid font-semibold"    // For headings
+className="text-body-base-fluid"                 // For body text
 
 // Sizing - Use consistent widths
 className="max-w-480"  // For full-width containers
@@ -120,7 +120,7 @@ className={cn("bg-background text-foreground", bgClass, textClass)}
 ### Example : Forbidden Classes
 ```typescript
 // DON'T USE generic text sizes
-className="text-4xl text-lg text-xl"  // Use text-vxa-* instead
+className="text-4xl text-lg text-xl"  // Use text-{name}-fluid instead
 
 // DON'T USE arbitrary values without design system
 className="max-w-[800px] rounded-lg"  // Use max-w-240 rounded-default
@@ -150,7 +150,7 @@ import { Text } from '@sitecore-content-sdk/nextjs';
 <div className="flex min-h-6 items-center rounded-full bg-accent px-3 py-0.5">
   <Text
     field={fields.eventType}
-    className="text-vxa-sm font-medium text-accent-foreground"
+    className="text-body-base-fluid font-medium text-accent-foreground"
     tag="span"
   />
 </div>

@@ -163,7 +163,7 @@ Note: brand-a, brand-b are theme names derived from the Figma Mode used to defin
 **Why Needed**: 
 - Figma designs often specify different text sizes at different screen sizes
 - Standard Tailwind text utilities are static (e.g., `text-lg` is always the same size)
-- `text-vxa-*` utilities adapt automatically based on viewport width
+- `text-{name}-fluid` utilities scale continuously via `clamp()` across the breakpoint range
 
 ## Common Issues & Solutions
 
@@ -171,7 +171,7 @@ Note: brand-a, brand-b are theme names derived from the Figma Mode used to defin
 **Solution**: Ensure theme selector uses `html:has(.brand-a)` pattern in theme files
 
 ### Issue: Text size not responsive
-**Solution**: Use `text-vxa-*` classes instead of `text-*` classes
+**Solution**: Use `text-{name}-fluid` classes instead of bare `text-*` classes
 
 ### Issue: Color doesn't match Figma
 **Solution**: Verify OKLCH value in theme file matches Figma's color space conversion

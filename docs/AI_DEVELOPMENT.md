@@ -212,7 +212,6 @@ velir-xmcloud-accelerator/
 │       │   │   │   └── ...
 │       │   ├── styles/             # Tailwind CSS configuration
 │       │   │   ├── globals.css     # Main stylesheet entry point
-│       │   │   ├── text-vxa.css    # Responsive text utilities
 │       │   │   └── themes/         # Theme CSS files (generated)
 │       │   │       ├── brand-a.css
 │       │   │       ├── brand-a-dark.css
@@ -264,7 +263,6 @@ component-name/
 Contains the Tailwind CSS configuration:
 
 - **`globals.css`**: Main entry point, imports all theme files and Tailwind core
-- **`text-vxa.css`**: Custom responsive text utilities (`text-vxa-*` classes)
 - **`themes/`**: Auto-generated theme files from Figma tokens
   - Theme files (e.g., `brand-a.css`) define CSS variables with `--vxa-*` prefix
   - `inline.css` maps VXA variables to Tailwind's internal token system
@@ -392,11 +390,11 @@ export const ComponentNameDefault: React.FC<ComponentNameProps> = (props) => {
       )}
     >
       {/* Required fields don't need conditional checks */}
-      <Text field={fields.title} className="text-vxa-2xl font-semibold mb-4" />
+      <Text field={fields.title} className="text-heading-b-fluid leading-heading-b font-semibold mb-4" />
       
       {/* Optional fields with page editing support */}
       {(!!fields.description?.value || isPageEditing) && (
-        <RichText field={fields.description} className="text-vxa-base mb-6" />
+        <RichText field={fields.description} className="text-body-base-fluid leading-body-base mb-6" />
       )}
       
       {(!!fields.image?.value?.src || isPageEditing) && (
@@ -566,7 +564,6 @@ VXA uses a **CSS-only Tailwind v4 configuration** with design tokens mapped from
 ```
 src/styles/
 ├── globals.css              # Entry point, imports all themes
-├── text-vxa.css             # Responsive text utilities
 └── themes/
     ├── brand-a.css          # Light mode for brand A
     ├── brand-a-dark.css     # Dark mode for brand A
@@ -651,32 +648,33 @@ const MyComponent: React.FC<MyComponentProps> = (props) => {
 
 ### Responsive Typography
 
-VXA uses custom responsive text utilities (`text-vxa-*`) that adapt across breakpoints.
+VXA uses CSS `clamp()` fluid typography. Font sizes scale continuously between the `sm` (44rem) and `xl` (80rem) breakpoints using a two-class pattern.
 
-#### Why Not Standard Tailwind?
+#### Two-Class Pattern (Required)
 
-Standard Tailwind text classes (e.g., `text-lg`) are static at all screen sizes. VXA's `text-vxa-*` classes automatically scale:
+Always apply a fluid size class and its paired line-height class together:
 
-```css
-/* text-vxa.css - Responsive text sizing */
-.text-vxa-base {
-  font-size: 16px; /* Mobile */
-}
-
-@media (min-width: 768px) {
-  .text-vxa-base {
-    font-size: 20px; /* Tablet */
-  }
-}
-
-@media (min-width: 1280px) {
-  .text-vxa-base {
-    font-size: 24px; /* Desktop */
-  }
-}
+```tsx
+<h1 className="text-heading-a-fluid leading-heading-a font-bold">
+  Hero Heading
+</h1>
+<p className="text-body-base-fluid leading-body-base">
+  Body text
+</p>
 ```
 
-**Always use `text-vxa-*` classes instead of `text-*` classes** to ensure proper responsive behavior.
+Available fluid pairs:
+
+| Tailwind Class | Line Height Class | Use For |
+|---|---|---|
+| text-heading-a-fluid | leading-heading-a | H1, hero headings |
+| text-heading-b-fluid | leading-heading-b | H2 headings |
+| text-heading-c-fluid | leading-heading-c | H3 headings |
+| text-body-lg-fluid | leading-body-lg | Lead / large body |
+| text-body-base-fluid | leading-body-base | Standard body text |
+| text-body-sm-fluid | leading-body-sm | Small text, labels, captions |
+
+**Never use `text-vxa-*` classes** (removed) or bare `text-sm`/`text-xl` on visible content.
 
 ### Container Queries
 
@@ -684,7 +682,7 @@ VXA uses container queries for component-level responsive design:
 
 ```tsx
 <section className="@container">
-  <h2 className="text-vxa-base @lg:text-vxa-2xl">
+  <h2 className="text-heading-b-fluid leading-heading-b">
     {/* Responds to container size, not viewport */}
   </h2>
 </section>
@@ -894,7 +892,7 @@ GRAPH_QL_ENDPOINT=https://your-instance.sitecorecloud.io/api/graphql/v1
 
 ### Styling
 
-- **Use `text-vxa-*` classes** – Not standard `text-*` classes
+- **Use fluid typography pairs** – `text-{name}-fluid leading-{name}`, not `text-vxa-*` or bare `text-*`
 - **Apply container queries** – Use `@container` for responsive components
 - **Color schemes** – Use `getColorClassNamesCva()` utility
 - **Mandatory classes:**
@@ -1024,7 +1022,7 @@ const useSitecoreRendering = page?.mode?.isEditing || page?.mode?.isPreview;
 **Solution:**
 1. Verify theme CSS files are generated correctly
 2. Check `globals.css` imports all theme files
-3. Use `text-vxa-*` classes instead of `text-*`
+3. Use `text-{name}-fluid leading-{name}` class pairs for typography
 4. Ensure CVA color scheme utility is applied: `getColorClassNamesCva()`
 
 ### Build Errors

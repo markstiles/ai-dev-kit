@@ -7,18 +7,22 @@ import { existsSync } from 'fs';
 // Load credentials from .vscode/.env in the workspace root.
 // This is the single discoverable location for all tool credentials.
 // See .vscode/.env.example for the full list of required variables.
+// Skip the env check for help/version requests so `--help` always works.
+const _isHelpRequest = process.argv.some(a => a === '-h' || a === '--help' || a === '--version' || a === '-V');
 const _envFile = path.resolve(process.cwd(), '.vscode', '.env');
-if (!existsSync(_envFile)) {
-  console.error(
-    `\nERROR: .vscode/.env not found.\n` +
-    `Expected: ${_envFile}\n\n` +
-    `To fix:\n` +
-    `  1. Copy .vscode/.env.example to .vscode/.env\n` +
-    `  2. Fill in the required values\n`
-  );
-  process.exit(1);
+if (!_isHelpRequest) {
+  if (!existsSync(_envFile)) {
+    console.error(
+      `\nERROR: .vscode/.env not found.\n` +
+      `Expected: ${_envFile}\n\n` +
+      `To fix:\n` +
+      `  1. Copy .vscode/.env.example to .vscode/.env\n` +
+      `  2. Fill in the required values\n`
+    );
+    process.exit(1);
+  }
+  dotenv.config({ path: _envFile });
 }
-dotenv.config({ path: _envFile });
 
 import { extractTranslationKeys } from './utils/exportDictionary';
 import { hexToOklch, batchHexToOklch } from './utils/colorConvert';
@@ -85,9 +89,10 @@ export function cli(args: string[]): void {
     const subcommands = [
       'ExportDictionary',
       'TokenSync',
-      'FigmaHelper',
+      'TokenSync:custom',
       'TailwindAudit',
-      'DesignSystem',
+      'color:convert',
+      'PreflightMcp',
       'get',
       'ensure',
       'set-field',
@@ -132,9 +137,18 @@ export function cli(args: string[]): void {
       'migration:import:status',
       'migration:connectors',
       'migration:endpoints',
+      'design-system',
       'design-system:state',
+      'design-system:run',
       'audit:token-refs',
+      'audit:theme-parity',
+      'audit:generated-css',
+      'audit:instruction-docs',
+      'audit:theme-css',
       'figma:export-collection',
+      'figma:sync-component',
+      'figma:write-theme-files',
+      'figma:normalize-export',
       'fonts:detect',
     ];
     // If 'help' is present, check if it is followed by a subcommand
@@ -151,9 +165,17 @@ Examples:
   $ vxa TokenSync
   $ vxa TokenSync:custom -i headapps/nextjs-content-sdk/tokens.json -o headapps/nextjs-content-sdk
   $ vxa TailwindAudit --output both
-  $ vxa DesignSystem --figma "https://www.figma.com/design/ABC123/Design-System"
-  $ vxa FigmaHelper parse "https://www.figma.com/design/FILE_ID/Design?node-id=1-2"
   $ vxa ExportDictionary --json
+  $ vxa color:convert '#d31f32' --css-var
+  $ vxa design-system --help
+  $ vxa design-system:state next
+  $ vxa design-system:state init --file-key ABC123
+  $ vxa design-system:run start --json
+  $ vxa figma:normalize-export --collections-dir .solution/collections --out .solution/figma-tokens.json
+  $ vxa figma:write-theme-files --input .solution/figma-tokens.json --output headapps/nextjs-content-sdk/src/styles/themes
+  $ vxa audit:token-refs
+  $ vxa audit:theme-css
+  $ vxa fonts:detect
   
 To run from project root:
   $ npm run vxa -- TokenSync
@@ -309,13 +331,68 @@ program
       }
     });
 
+  // design-system — top-level group command; shows all design-system:* subcommands
+  program
+    .command('design-system')
+    .description('Design-system sync pipeline. Use --help to see all grouped commands.')
+    .addHelpText('after', `
+State management (design-system:state):
+  init                 Create or refresh .solution/design-system-state.json
+  read                 Print state (--phase, --json)
+  set                  Set phase status or fields
+  fetch:complete       Close out the figma-fetch-collections phase
+  next                 Print next pending phase + unit (exit 0)
+  check                Exit non-zero if state is stale or in-progress
+  hash                 Compute sha256 of a token JSON input
+  stop-base-components Halt base-component iterations
+  issue add            Add a known issue entry
+  issue list           List known issues
+  component:complete   Mark a base component complete
+  component:skip       Skip a base component
+  component:fail       Fail a base component
+  schema-version       Print the state schema version
+
+Run reports (design-system:run):
+  start                Create a new orchestrator run report
+  event                Append a dispatch/complete/fail/etc. event
+  finish               Finalize the run report with summary
+
+Figma pipeline:
+  figma:normalize-export     Normalize raw Figma collection JSON → TokenDocument
+  figma:write-theme-files    Write brand-*.css + inline.css from TokenDocument
+  figma:export-collection    Export one Figma variable collection as JSON
+  figma:sync-component       Per-component Tailwind sync plan
+
+Audit / validation:
+  audit:token-refs       Scan src for unresolved Tailwind tokens + var(--vxa-*)
+  audit:theme-parity     Cross-brand drift check for missing --vxa-* tokens
+  audit:generated-css    Validate theme CSS and text-vxa.css for structural errors
+  audit:instruction-docs Audit instruction docs against state
+  audit:theme-css        Lockdown gate: header + drift + CSS validation
+  fonts:detect           Detect Google vs local fonts referenced in theme CSS
+
+Examples:
+  $ vxa design-system:state next
+  $ vxa design-system:state init --file-key ABC123
+  $ vxa design-system:state set --phase tokens --status complete
+  $ vxa design-system:run start --json
+  $ vxa figma:normalize-export --collections-dir .solution/collections --out .solution/figma-tokens.json
+  $ vxa figma:write-theme-files --input .solution/figma-tokens.json --output headapps/nextjs-content-sdk/src/styles/themes
+  $ vxa audit:token-refs
+  $ vxa audit:theme-css
+  $ vxa fonts:detect --json
+`)
+    .action(function (this: { help: () => void }) {
+      this.help();
+    });
+
   // Register Sitecore authoring commands (get, ensure, set-field, template:*, media:*, rendering:*)
   registerAuthoringCommands(program);
 
   // Register content migration commands (migration:export:*, migration:plan:*, migration:import:*)
   registerMigrationCommands(program);
 
-  // Register design-system:state commands (init/read/set/next/check/hash)
+  // Register design-system:state commands (init/read/set/stop-base-components/fetch:complete/next/check/hash/issue/component:*/schema-version)
   registerDesignSystemStateCommands(program);
 
   // Register design-system:run commands (start/event/finish)

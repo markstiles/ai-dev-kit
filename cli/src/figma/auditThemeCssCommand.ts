@@ -1,7 +1,7 @@
 /**
  * `vxa audit:theme-css` — Phase 4 lockdown gate.
  *
- * Runs two checks, in order:
+ * Runs three checks, in order:
  *
  *   1. Header check (always): every `themes/*.css` carries a recognised
  *      generator header (writer-format or legacy agent-format).
@@ -9,9 +9,15 @@
  *   2. Drift check (if canonical token JSON is present): re-emits theme CSS
  *      from the JSON and diffs the bytes against on-disk files.
  *
+ *   3. CSS validation (always, unless --skip-validation): parses every
+ *      `themes/brand-*.css` for structural errors — corruption markers
+ *      ([object Object], NaN, undefined), invalid OKLCH values, numeric
+ *      tokens missing units, missing theme selectors, and dark/light parity.
+ *
  * Exit codes:
  *   0 — all checks passed (or drift skipped because no input JSON exists)
- *   1 — any header violation, any drift, or `--require-input` set with no JSON
+ *   1 — any header violation, any drift, `--require-input` set with no JSON,
+ *       or any CSS validation error (warnings are non-blocking)
  */
 
 import path from 'path';
@@ -24,6 +30,10 @@ import {
   type DriftCheckResult,
   type HeaderCheckResult,
 } from './themeCssLockdown';
+import {
+  validateThemeCss,
+  type ValidationResult,
+} from '../utils/themeCssValidator';
 
 const DEFAULT_THEMES_DIR = 'headapps/nextjs-content-sdk/src/styles/themes';
 const DEFAULT_INPUT_PATH = '.solution/figma-tokens.json';
@@ -35,11 +45,17 @@ export interface AuditThemeCssCliOptions {
   ignore?: string[];
   requireInput?: boolean;
   json?: boolean;
+  /** Figma file key passed to CSS validator for @figmaFileKey header check (check 7). */
+  fileKey?: string;
+  /** Skip CSS structural validation (checks 1–8 in validateThemeCss). Header + drift still run. */
+  skipValidation?: boolean;
 }
 
 export interface AuditThemeCssReport {
   headers: HeaderCheckResult;
   drift: DriftCheckResult;
+  /** Structural CSS validation (corruption, OKLCH, units, selectors, parity). Errors block ok; warnings are informational. */
+  validity: ValidationResult;
   ok: boolean;
 }
 
@@ -53,10 +69,14 @@ export function runAuditThemeCss(opts: AuditThemeCssCliOptions): AuditThemeCssRe
   });
   const drift = checkThemeDrift(inputPath, themesDir, { themes: opts.themes });
 
-  const requireInputViolation = Boolean(opts.requireInput) && drift.skipped;
-  const ok = headers.ok && drift.ok && !requireInputViolation;
+  const validity: ValidationResult = opts.skipValidation
+    ? { findings: [], errorCount: 0, warnCount: 0, filesChecked: 0 }
+    : validateThemeCss(themesDir, opts.fileKey);
 
-  return { headers, drift, ok };
+  const requireInputViolation = Boolean(opts.requireInput) && drift.skipped;
+  const ok = headers.ok && drift.ok && !requireInputViolation && validity.errorCount === 0;
+
+  return { headers, drift, validity, ok };
 }
 
 export function registerAuditThemeCssCommand(program: Command): void {
@@ -79,6 +99,14 @@ export function registerAuditThemeCssCommand(program: Command): void {
       '--require-input',
       'Fail when the canonical Figma token JSON is missing (default: skip drift with a warning)'
     )
+    .option(
+      '--file-key <key>',
+      'Figma file key used to validate @figmaFileKey headers in brand CSS files'
+    )
+    .option(
+      '--skip-validation',
+      'Skip CSS structural validation (header + drift checks still run)'
+    )
     .option('--json', 'Machine-readable JSON output')
     .action((opts) => {
       try {
@@ -98,6 +126,8 @@ export function registerAuditThemeCssCommand(program: Command): void {
           themes,
           ignore,
           requireInput: Boolean(opts.requireInput),
+          fileKey: typeof opts.fileKey === 'string' ? opts.fileKey : undefined,
+          skipValidation: Boolean(opts.skipValidation),
           json: Boolean(opts.json),
         });
 
@@ -162,6 +192,31 @@ function printReport(report: AuditThemeCssReport, requireInput: boolean): void {
             console.log(chalk.gray(`       ${line}`));
           }
         }
+      }
+    }
+  }
+
+  // CSS validation
+  console.log(chalk.bold('\nCSS validation'));
+  if (report.validity.filesChecked === 0) {
+    console.log(chalk.gray('  Skipped (--skip-validation or no brand CSS files found).'));
+  } else {
+    console.log(chalk.gray(`  ${report.validity.filesChecked} file(s) checked`));
+    const errors = report.validity.findings.filter((f) => f.severity === 'error');
+    const warnings = report.validity.findings.filter((f) => f.severity === 'warn');
+    if (errors.length === 0 && warnings.length === 0) {
+      console.log(chalk.green('  ✅ no errors or warnings.'));
+    }
+    if (errors.length > 0) {
+      console.log(chalk.red(`  ❌ ${errors.length} error(s):`));
+      for (const f of errors) {
+        console.log(chalk.red(`     - ${f.file}:${f.line}  [check ${f.check}] ${f.message}`));
+      }
+    }
+    if (warnings.length > 0) {
+      console.log(chalk.yellow(`  ⚠️  ${warnings.length} warning(s) (non-blocking):`));
+      for (const f of warnings) {
+        console.log(chalk.yellow(`     - ${f.file}:${f.line}  [check ${f.check}] ${f.message}`));
       }
     }
   }

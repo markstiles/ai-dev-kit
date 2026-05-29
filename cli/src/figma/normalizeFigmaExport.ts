@@ -89,6 +89,21 @@ export interface NormalizeOptions {
    *   ["Color Theming", "Color Semantics"]
    */
   themeCollections?: string[];
+  /**
+   * Collection names that are palette/reference collections — raw color
+   * swatches used as alias targets (e.g. "Color Theming") but not themes
+   * themselves.
+   *
+   * Palette collections:
+   *   - Are kept in `doc.collections` so aliases against them still resolve.
+   *   - Are bound to existing themes (mode-name match only) so modeIds exist
+   *     for alias traversal — but they cannot create new theme keys.
+   *   - Are listed in `doc.paletteCollections` so the CSS emitter skips them
+   *     for direct emission (no --vxa-* vars from the palette itself).
+   *
+   * Example: ["Color Theming"]
+   */
+  paletteCollections?: string[];
 }
 
 export interface NormalizeResult {
@@ -127,9 +142,13 @@ export function normalizeFigmaExport(
   // 'Color'" heuristic which blocks responsive-scale collections like
   // "Tailwind CSS Classes" (modes: xs-sm, md-lg, xl-2xl-3xl) from producing
   // spurious theme CSS files.
+  //
+  // Palette collections are ALWAYS excluded from creating new theme keys
+  // (sub-pass A), even if they would otherwise pass the filter.
+  const paletteSet = new Set<string>(options.paletteCollections ?? []);
   const themeCollectionFilter: ((name: string) => boolean) = options.themeCollections
-    ? ((name) => options.themeCollections!.includes(name))
-    : ((name) => /color/i.test(name));
+    ? ((name) => options.themeCollections!.includes(name) && !paletteSet.has(name))
+    : ((name) => /color/i.test(name) && !paletteSet.has(name));
 
   // Build id → { collectionName, variableName } index for alias translation.
   const idIndex = new Map<string, { collection: string; name: string }>();
@@ -223,6 +242,9 @@ export function normalizeFigmaExport(
   // Sub-pass B: bind variables from non-theme multi-mode collections to existing
   // theme keys only (no new keys created). Mode names are normalized and matched
   // against existing themes — unmatched modes are silently skipped.
+  //
+  // Palette collections are also handled here: they need modeIds bound to each
+  // real theme (so alias traversal works) but must not create new theme entries.
   for (const coll of merged.collections) {
     if (coll.modes.length === 1) continue;
     if (themeCollectionFilter(coll.name)) continue; // already handled in sub-pass A
@@ -268,6 +290,9 @@ export function normalizeFigmaExport(
     fetchedAt: options.fetchedAt ?? new Date().toISOString(),
     modes,
     collections: canonicalCollections,
+    ...(paletteSet.size > 0
+      ? { paletteCollections: [...paletteSet].filter((n) => n in canonicalCollections) }
+      : {}),
   };
 
   return { document, warnings };

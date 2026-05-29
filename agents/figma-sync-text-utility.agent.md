@@ -24,4 +24,4 @@ Outputs you must return — a concise summary with these sections:
 - **Key facts:** modes detected, breakpoints used (e.g., `mobile / sm:704 / xl:1280`), size-class count generated (≤10 lines)
 - **Follow-ups:** modes that failed to resolve, any missing breakpoint variables
 
-Do NOT return the contents of `text-vxa.css` or the raw collection variables. Do NOT call other subagents. Only update `phases.textUtility` in the state file via the `vxa design-system:state` CLI.
+Do NOT return the contents of `text-vxa.css` or the raw collection variables. Do NOT call other subagents. Only update `phases.textUtility` in the state file via the `node "$HOME/.copilot/cli/bin/cli.js" design-system:state` CLI.

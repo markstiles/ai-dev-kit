@@ -9,18 +9,20 @@ For accessibility and performance checklists, read [accessibility-performance.md
 
 ## Typography
 
-Use `text-vxa-*` for all text sizing. Never use generic `text-sm`, `text-xl`, etc. The VXA utilities adjust responsively at `md:` and `xl:` — do not stack manual `md:text-*` overrides on top of them.
+Use `text-{name}-fluid` for all text sizing — single class, line-height included automatically. Never use bare `text-sm`, `text-xl`, or the old `text-vxa-*` utilities. Do NOT add a separate `leading-*` class.
 
 ```tsx
 // ✅
-className="text-vxa-8xl font-semibold"   // hero heading
-className="text-vxa-3xl font-semibold"   // section heading
-className="text-vxa-lg"                  // lead text
-className="text-vxa-base"                // body
-className="text-vxa-sm"                  // small / captions
+className="text-heading-a-fluid font-semibold"   // hero heading
+className="text-heading-b-fluid font-semibold"   // section heading
+className="text-body-lg-fluid"                   // lead text
+className="text-body-base-fluid"                 // body
+className="text-body-sm-fluid"                   // small / captions
 
 // ❌
 className="text-4xl text-xl text-sm"
+className="text-vxa-lg"
+className="text-heading-a-fluid leading-tight"   // leading-* not needed
 ```
 
 ## Structure
@@ -56,7 +58,7 @@ import { ButtonBase } from '@/components/vxa/button/VXAButton';
 
 // Gate optional fields: show when value exists OR in editing mode
 {(!!fields.description?.value || isPageEditing) && (
-  <Text tag="p" field={fields.description} className="text-vxa-lg" />
+  <Text tag="p" field={fields.description} className="text-body-lg-fluid" />
 )}
 ```
 
@@ -125,7 +127,7 @@ Before handing back to the development agent or reporting done:
 
 - [ ] All files created: props, main export, default variant, mock, story
 - [ ] Registered in `component-map.ts`
-- [ ] `text-vxa-*` used for all typography
+- [ ] `text-{name}-fluid` used for all typography (single-class, no separate `leading-*`)
 - [ ] `@container` on section root
 - [ ] `getColorClassNamesCva` used for color-schemed sections
 - [ ] Content SDK components used for all Sitecore fields

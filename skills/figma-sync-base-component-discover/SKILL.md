@@ -16,7 +16,6 @@ One unit of the Ralph loop driven by `@DesignSystem`. Runs **once per pipeline r
 ## Pre-check
 
 Read `.solution/design-system-state.json`. Confirm:
-- `phases.textUtility.status === "complete"` (or `"skipped"`)
 - `phases.baseComponents.discovered.length === 0` — if non-empty, the discover step already ran. Stop with `"baseComponents.discovered already populated (<N> entries). Use 'vxa design-system:state set --phase baseComponents --status pending --force' to redo."` and exit without changing state.
 
 ## Steps

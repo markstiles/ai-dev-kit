@@ -102,18 +102,19 @@ Default to `rounded-default` (4px). Use `rounded-md` / `rounded-lg` / `rounded-2
 
 ### Typography
 
-ALWAYS use the `text-vxa-*` utilities — they bake in responsive breakpoint adjustments:
+ALWAYS use the two-class fluid pattern — apply the size class and its paired line-height class together:
 
 ```tsx
-className="text-vxa-8xl font-semibold"   // hero heading
-className="text-vxa-3xl font-semibold"   // section heading
-className="text-vxa-base"                // body
-className="text-vxa-sm"                  // captions
+className="text-heading-a-fluid leading-heading-a font-semibold"   // hero heading
+className="text-heading-b-fluid leading-heading-b font-semibold"   // section heading
+className="text-body-base-fluid leading-body-base"                 // body
+className="text-body-sm-fluid leading-body-sm"                     // captions
 ```
 
 Forbidden:
 - Plain Tailwind `text-sm`, `text-2xl` etc. on visible content
-- Stacking manual breakpoint overrides (`md:text-3xl xl:text-5xl`) — `text-vxa-*` already handles this
+- `text-vxa-*` classes (removed — use fluid pairs instead)
+- Stacking manual breakpoint overrides (`md:text-3xl xl:text-5xl`) — the `clamp()` values already handle continuous scaling
 
 Font family: use `font-heading`, `font-body`, `font-accent`, `font-informational`. The active font per role is supplied by `FontContext` (see `src/contexts/FontContext.tsx`).
 
@@ -178,7 +179,8 @@ export const PromoDefault = ({ fields, params }: PromoProps) => (
 
 - Raw hex / rgb / arbitrary color values
 - Arbitrary spacing values (`p-[13px]`)
-- Plain Tailwind `text-{size}` on visible content (use `text-vxa-*`)
+- `text-vxa-*` classes (removed — use `text-{name}-fluid` single-class instead)
+- Plain Tailwind `text-{size}` on visible content
 - Stacked manual breakpoint typography overrides (`md:text-3xl xl:text-5xl`)
 - Re-implementing existing UI primitives inside a VXA component
 - `dangerouslySetInnerHTML` (use `RichText` from Sitecore SDK)

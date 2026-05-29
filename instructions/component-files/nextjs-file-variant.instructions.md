@@ -145,9 +145,9 @@ When the component needs **custom** rich text formatting that differs from the g
 ```typescript
 <div className={cn(
   'prose max-w-none',
-  'prose-p:text-vxa-base prose-p:text-current',
+  'prose-p:text-body-base-fluid prose-p:text-current',
   'prose-ol:list-decimal prose-ol:pl-6',
-  'prose-li:text-vxa-base prose-li:text-current prose-li:mb-3',
+  'prose-li:text-body-base-fluid prose-li:text-current prose-li:mb-3',
   '[&_ol_ol]:list-[lower-alpha] [&_ol_ol]:pl-4',
 )}>
   <RichText field={fields.text} />
@@ -160,11 +160,11 @@ The `@tailwindcss/typography` plugin (loaded in `globals.css`) provides `prose-*
 
 | Modifier | Target | Example |
 |---|---|---|
-| `prose-p:` | `<p>` tags | `prose-p:text-vxa-sm` |
-| `prose-h1:` through `prose-h6:` | Headings | `prose-h2:text-vxa-3xl` |
+| `prose-p:` | `<p>` tags | `prose-p:text-body-base-fluid` |
+| `prose-h1:` through `prose-h6:` | Headings | `prose-h2:text-heading-b-fluid` |
 | `prose-ol:` | `<ol>` tags | `prose-ol:list-decimal` |
 | `prose-ul:` | `<ul>` tags | `prose-ul:list-disc` |
-| `prose-li:` | `<li>` tags | `prose-li:text-vxa-base` |
+| `prose-li:` | `<li>` tags | `prose-li:text-body-base-fluid` |
 | `prose-a:` | `<a>` tags | `prose-a:underline` |
 | `prose-strong:` | `<strong>` tags | `prose-strong:text-inherit` |
 

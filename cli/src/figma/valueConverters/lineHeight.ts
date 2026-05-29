@@ -1,16 +1,20 @@
 /**
- * Convert a Figma lineHeight value (raw px) to a rem string.
+ * Convert a Figma lineHeight value (raw px) to a CSS rem value.
  *
- * Phase 1 implementation matches the existing CSS convention: emit
- * line-heights as rem at the configurable base. A future phase may add
- * unitless-multiplier support if Figma starts emitting ratios.
+ * All line-height tokens are initially emitted as rem. Post-processing in
+ * cssEmitter.ts (`injectLineHeightDeclarations`) then replaces semantic fluid
+ * line-height values with unitless ratios computed as:
+ *
+ *   unitless = lineHeightRem / maxFontSizeRem
+ *
+ * using one of three strategies (Case 1/2/3).
  */
 
 import { convertDimensionToRem, type DimensionOptions } from './dimension';
 
 export function convertLineHeight(
   px: number,
-  options: DimensionOptions = {}
+  options: DimensionOptions & { variableName?: string } = {}
 ): string {
   return convertDimensionToRem(px, options);
 }

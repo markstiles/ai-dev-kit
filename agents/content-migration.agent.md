@@ -57,12 +57,12 @@ Your overarching purpose is to **guide a user through configuring migration plan
 When a session begins, immediately assess the project state:
 
 1. Check if `.solution/migrations/` directory exists in the workspace root
-2. If it does, run `npx vxa migration:site:list` to discover existing sites
+2. If it does, run `node "$HOME/.copilot/cli/bin/cli.js" migration:site:list` to discover existing sites
 3. For each site, show its domain, available locales, export locales, and definition counts
 4. Ask what the user wants to do — present these top-level branches:
    - **Set up a new site** for migration (collect domain + locales)
    - **Continue an existing phase** (export, plan, or import for a known site)
-   - **Run a test migration** — dry-run + small-batch a handful of pages to validate alignment before scaling. Calls `migration:import:run --dry-run --pages <slugs>` and reports the would-be operations.
+   - **Run a test migration** — dry-run + small-batch a handful of pages to validate alignment before scaling. Calls `node "$HOME/.copilot/cli/bin/cli.js" migration:import:run --dry-run --pages <slugs>` and reports the would-be operations.
    - **Generate / refresh the content-model snapshot** for a target system.
    - **Run alignment** — refer to the site's migration config and invoke the designated technology-specific alignment skill or function.
 
@@ -228,7 +228,7 @@ For static pages that don't strictly require rendering, you can still use the Pl
 The CLI is a local workspace package (`@velir/cli`). It is **not** globally installed — always invoke it via `npx`:
 
 ```bash
-npx vxa <command> [options]
+node "$HOME/.copilot/cli/bin/cli.js" <command> [options]
 ```
 
 All migration commands use a `migration:` prefix. Every command accepts `--dir <path>` to override the base migration directory (default: `migration`). Commands must be run from the workspace root (`C:\src\velir-xmcloud-accelerator`).
@@ -237,22 +237,22 @@ All migration commands use a `migration:` prefix. Every command accepts `--dir <
 
 ```bash
 # Initialize a site for migration (auto-detects locales)
-npx vxa migration:site:init --domain www.driscolls.eu --detect-locales
+node "$HOME/.copilot/cli/bin/cli.js" migration:site:init --domain www.driscolls.eu --detect-locales
 
 # Initialize with explicit locales
-npx vxa migration:site:init --domain www.driscolls.eu --locale en fr-be de nl-be
+node "$HOME/.copilot/cli/bin/cli.js" migration:site:init --domain www.driscolls.eu --locale en fr-be de nl-be
 
 # List all migration sites
-npx vxa migration:site:list
+node "$HOME/.copilot/cli/bin/cli.js" migration:site:list
 
 # Show detailed site status
-npx vxa migration:site:status driscolls-eu
+node "$HOME/.copilot/cli/bin/cli.js" migration:site:status driscolls-eu
 
 # Re-detect locales from the website
-npx vxa migration:site:detect-locales driscolls-eu
+node "$HOME/.copilot/cli/bin/cli.js" migration:site:detect-locales driscolls-eu
 
 # Set which locales to export (subset of available)
-npx vxa migration:site:set-export-locales driscolls-eu en fr-be
+node "$HOME/.copilot/cli/bin/cli.js" migration:site:set-export-locales driscolls-eu en fr-be
 ```
 
 #### `migration:site:init` Options
@@ -274,13 +274,13 @@ Creates: `.solution/migrations/<slug>/export-definition.json`. No `locales/` or 
 
 ```bash
 # Create an export definition
-npx vxa migration:export:init --site driscolls-eu --name "EU Pages" --source website --content-type pages
+node "$HOME/.copilot/cli/bin/cli.js" migration:export:init --site driscolls-eu --name "EU Pages" --source website --content-type pages
 
 # List exports for a site
-npx vxa migration:export:list driscolls-eu
+node "$HOME/.copilot/cli/bin/cli.js" migration:export:list driscolls-eu
 
 # Check export status
-npx vxa migration:export:status driscolls-eu "EU Pages"
+node "$HOME/.copilot/cli/bin/cli.js" migration:export:status driscolls-eu "EU Pages"
 ```
 
 #### `migration:export:init` Options
@@ -302,10 +302,10 @@ The export definition captures the locales from the site manifest's `exportLocal
 
 ```bash
 # Run the export (skips already-downloaded pages)
-npx vxa migration:export:run driscolls-eu "EU Pages"
+node "$HOME/.copilot/cli/bin/cli.js" migration:export:run driscolls-eu "EU Pages"
 
 # Force re-export (wipes existing data and re-crawls from scratch)
-npx vxa migration:export:run driscolls-eu "EU Pages" --force
+node "$HOME/.copilot/cli/bin/cli.js" migration:export:run driscolls-eu "EU Pages" --force
 ```
 
 #### `migration:export:run` Behavior
@@ -333,22 +333,22 @@ Data subdirectories (`html/`, `media/`) are **created on demand** — only when 
 
 ```bash
 # Analyze exported data
-npx vxa migration:plan:analyze driscolls-eu
+node "$HOME/.copilot/cli/bin/cli.js" migration:plan:analyze driscolls-eu
 
 # List plans for a site
-npx vxa migration:plan:list driscolls-eu
+node "$HOME/.copilot/cli/bin/cli.js" migration:plan:list driscolls-eu
 
 # View plan details
-npx vxa migration:plan:status driscolls-eu "EU Pages Plan"
+node "$HOME/.copilot/cli/bin/cli.js" migration:plan:status driscolls-eu "EU Pages Plan"
 
 # Topologically order plan groups by dependsOn, verify no cycles
-npx vxa migration:plan:graph driscolls-eu "EU Pages Plan"
+node "$HOME/.copilot/cli/bin/cli.js" migration:plan:graph driscolls-eu "EU Pages Plan"
 
 # Same, plus persist the order back to the plan definition (groups[i].order = i+1)
-npx vxa migration:plan:graph driscolls-eu "EU Pages Plan" --write
+node "$HOME/.copilot/cli/bin/cli.js" migration:plan:graph driscolls-eu "EU Pages Plan" --write
 
 # Print a Mermaid graph for documentation / review
-npx vxa migration:plan:graph driscolls-eu "EU Pages Plan" --mermaid
+node "$HOME/.copilot/cli/bin/cli.js" migration:plan:graph driscolls-eu "EU Pages Plan" --mermaid
 ```
 
 #### `migration:plan:analyze` Behavior
@@ -367,22 +367,22 @@ Writes a full analysis to `analysis.json` for inspection.
 
 ```bash
 # Run an import (live)
-npx vxa migration:import:run driscolls-eu "EU Pages Import"
+node "$HOME/.copilot/cli/bin/cli.js" migration:import:run driscolls-eu "EU Pages Import"
 
 # Dry-run — resolve all transforms, write a what-would-happen report under
 # .solution/migrations/<site>/dry-runs/, but DO NOT mutate the target.
-npx vxa migration:import:run driscolls-eu "EU Pages Import" --dry-run
+node "$HOME/.copilot/cli/bin/cli.js" migration:import:run driscolls-eu "EU Pages Import" --dry-run
 
 # Test-batch — limit how much work an import does. Combine with --dry-run for a preview.
-npx vxa migration:import:run driscolls-eu "EU Pages Import" \
+node "$HOME/.copilot/cli/bin/cli.js" migration:import:run driscolls-eu "EU Pages Import" \
   --dry-run --limit-per-group 3 --total-limit 10 \
   --pages "/en-sg/markets,/en-sg/about"
 
 # List imports for a site
-npx vxa migration:import:list driscolls-eu
+node "$HOME/.copilot/cli/bin/cli.js" migration:import:list driscolls-eu
 
 # View import status
-npx vxa migration:import:status driscolls-eu "EU Pages Import"
+node "$HOME/.copilot/cli/bin/cli.js" migration:import:status driscolls-eu "EU Pages Import"
 ```
 
 #### `migration:import:run` Behavior
@@ -411,11 +411,11 @@ The agent uses this pattern to validate alignment before any large migration run
 
 ```bash
 # List available source connector types
-npx vxa migration:connectors
+node "$HOME/.copilot/cli/bin/cli.js" migration:connectors
 # Output: http, graphql, browser, database
 
 # List available target endpoint plugins
-npx vxa migration:endpoints
+node "$HOME/.copilot/cli/bin/cli.js" migration:endpoints
 # Output: sitecore-authoring, sitecore-mcp, mcp-headless-target
 ```
 
@@ -520,7 +520,7 @@ See **Available Connectors** table above for the full list. Key decision:
 
 ### Conversation Flow
 
-1. **Analyze** — run `npx vxa migration:plan:analyze <site>` to see what data is available
+1. **Analyze** — run `node "$HOME/.copilot/cli/bin/cli.js" migration:plan:analyze <site>` to see what data is available
 2. **Review Project Specifications** — Check the site folder and `export-definition.json` config to determine the target CMS content model strategy and which specific implementation tools/skills to use.
 3. **Map the work onto the import pipeline stages** — component-extractor, file-page-mapper, and importer.
 4. **Run the default file-page-mapper sequence** as applicable: `kontent-ai-sync-page-nodes` → `kontent-ai-align-content-to-models` → `kontent-ai-alignment-summary` → `kontent-ai-file-to-node-lookup` → `kontent-ai-migration-tracker-link-checker`.

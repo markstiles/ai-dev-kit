@@ -103,6 +103,13 @@ export const TokenDocumentSchema = z.object({
   fetchedAt: z.string().min(1), // ISO-8601 — kept for traceability, never written into CSS
   modes: ModeMapSchema,
   collections: z.record(z.string().min(1), CollectionSchema),
+  /**
+   * Collection names that are present in `collections` for alias resolution
+   * but should NOT be directly emitted to CSS. Typically used for palette
+   * collections like "Color Theming" that contain raw color swatches used as
+   * references, not as theme variables.
+   */
+  paletteCollections: z.array(z.string().min(1)).optional(),
 });
 export type TokenDocument = z.infer<typeof TokenDocumentSchema>;
 
