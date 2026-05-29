@@ -127,6 +127,12 @@ export function collectDeclarations(
     }
   }
 
+  // Post-process: inject text-vxa responsive font-size + line-height clamp()
+  // declarations derived from the "Tailwind CSS Font Classes" collection.
+  if (!darkColorsOnly) {
+    injectTextVxaDeclarations(out, doc, themeName, options);
+  }
+
   // Post-process: inject computed --vxa-font-size-{name}-fluid clamp() variables
   // for any min/max pairs discovered in the declarations above.
   injectFluidClampDeclarations(out, doc, options);
@@ -177,6 +183,8 @@ function injectFluidClampDeclarations(
   }
 
   for (const [baseName, minSizeRem] of minMap) {
+    // Text VXA clamp entries are computed by injectTextVxaDeclarations.
+    if (baseName.startsWith('vxa-')) continue;
     const maxSizeRem = maxMap.get(baseName);
     if (maxSizeRem === undefined) continue;
 
@@ -247,6 +255,8 @@ function injectLineHeightDeclarations(
   const maxWidthRem = resolveBreakpointRem(doc, 'breakpoint/xl', remBase);
 
   for (const [baseName, maxFsRem] of maxFsMap) {
+    // Text VXA line-heights are computed by injectTextVxaDeclarations.
+    if (baseName.startsWith('vxa-')) continue;
     const lhMin = lhMinMap.get(baseName);
     const lhMax = lhMaxMap.get(baseName);
     const lhBase = lhMap.get(baseName);
@@ -285,6 +295,163 @@ function injectLineHeightDeclarations(
         value: Number(unitless.toFixed(6)).toString(),
       });
     }
+  }
+}
+
+/**
+ * The well-known name of the Figma collection that maps each text-vxa utility
+ * size to base-scale font-size / line-height aliases across responsive modes.
+ */
+const TEXT_VXA_COLLECTION = 'Tailwind CSS Font Classes';
+
+/**
+ * Process the "Tailwind CSS Font Classes" collection to inject text-vxa
+ * responsive font-size and line-height declarations.
+ *
+ * For each fontSize/{size} (and matching lineHeight/{size}) in the collection:
+ *   - Resolve the per-mode alias to a raw px value.
+ *   - Determine min/max values:
+ *       • If the XS-mode value equals the MD-mode value, use the MD breakpoint
+ *         as the lower bound so the computed clamp reaches the correct value at
+ *         the MD viewport (per-spec: "keep expected look").
+ *       • Otherwise use the XS breakpoint as the lower bound.
+ *       • The XL breakpoint is always the upper bound.
+ *   - Emit `--vxa-font-size-vxa-{size}-min`, `-max`, and the clamp.
+ *   - Emit `--vxa-line-height-vxa-{size}-min`, `-max`, and the clamp.
+ */
+function injectTextVxaDeclarations(
+  decls: EmittedDeclaration[],
+  doc: TokenDocument,
+  themeName: string,
+  options: EmitOptions
+): void {
+  const collection = doc.collections[TEXT_VXA_COLLECTION];
+  if (!collection) return;
+
+  const remBase = options.remBase ?? 16;
+  const modeIds = collection.modes;
+  if (modeIds.length < 3) return;
+
+  const xsModeId = modeIds[0]; // XS, SM
+  const mdModeId = modeIds[1]; // MD, LG
+  const xlModeId = modeIds[2]; // XL, 2XL, 3XL
+
+  const xsBreakpoint = resolveBreakpointRem(doc, 'breakpoint/xs', remBase);
+  const mdBreakpoint = resolveBreakpointRem(doc, 'breakpoint/md', remBase);
+  const xlBreakpoint = resolveBreakpointRem(doc, 'breakpoint/xl', remBase);
+  if (xsBreakpoint === null || mdBreakpoint === null || xlBreakpoint === null) return;
+
+  // Use any theme for alias resolution — font sizes are brand-independent.
+  const resolveTheme = themeName;
+
+  const resolveToRem = (
+    variable: Variable,
+    modeId: string
+  ): number | null => {
+    const raw = variable.valuesByMode[modeId];
+    if (!raw) return null;
+    try {
+      const resolved = resolveAlias(raw, TEXT_VXA_COLLECTION, resolveTheme, doc);
+      if (
+        resolved.kind !== 'raw' ||
+        !('value' in resolved) ||
+        typeof resolved.value !== 'number'
+      ) {
+        return null;
+      }
+      return resolved.value / remBase;
+    } catch {
+      return null;
+    }
+  };
+
+  const emitClampTriple = (
+    prefix: string,
+    sizeName: string,
+    group: string,
+    groupOrder: number,
+    xsRem: number,
+    mdRem: number,
+    xlRem: number
+  ): void => {
+    const usesMdAsMin = xsRem === mdRem;
+    const minRem = usesMdAsMin ? mdRem : xsRem;
+    const minBreakpoint = usesMdAsMin ? mdBreakpoint : xsBreakpoint;
+    const maxRem = xlRem;
+
+    decls.push({
+      group,
+      groupOrder,
+      property: `${prefix}${sizeName}-min`,
+      value: convertDimensionToRem(minRem * remBase, { remBase }),
+    });
+    decls.push({
+      group,
+      groupOrder,
+      property: `${prefix}${sizeName}-max`,
+      value: convertDimensionToRem(maxRem * remBase, { remBase }),
+    });
+
+    if (minRem !== maxRem) {
+      decls.push({
+        group,
+        groupOrder,
+        property: `${prefix}${sizeName}`,
+        value: computeFluidClamp({
+          minSizeRem: minRem,
+          maxSizeRem: maxRem,
+          minWidthRem: minBreakpoint,
+          maxWidthRem: xlBreakpoint,
+        }),
+      });
+    } else {
+      // No scaling — fixed value.
+      decls.push({
+        group,
+        groupOrder,
+        property: `${prefix}${sizeName}`,
+        value: convertDimensionToRem(minRem * remBase, { remBase }),
+      });
+    }
+  };
+
+  // Process fontSize/* and lineHeight/* in the collection.
+  for (const [varName, variable] of Object.entries(collection.variables)) {
+    if (!varName.startsWith('fontSize/')) continue;
+    const sizeName = varName.slice('fontSize/'.length);
+
+    const xsRem = resolveToRem(variable, xsModeId);
+    const mdRem = resolveToRem(variable, mdModeId);
+    const xlRem = resolveToRem(variable, xlModeId);
+    if (xsRem === null || mdRem === null || xlRem === null) continue;
+
+    emitClampTriple(
+      '--vxa-font-size-',
+      sizeName,
+      'Typography \u2014 Text VXA',
+      66,
+      xsRem,
+      mdRem,
+      xlRem
+    );
+
+    // Matching lineHeight.
+    const lhVar = collection.variables[`lineHeight/${sizeName}`];
+    if (!lhVar) continue;
+    const lhXs = resolveToRem(lhVar, xsModeId);
+    const lhMd = resolveToRem(lhVar, mdModeId);
+    const lhXl = resolveToRem(lhVar, xlModeId);
+    if (lhXs === null || lhMd === null || lhXl === null) continue;
+
+    emitClampTriple(
+      '--vxa-line-height-',
+      sizeName,
+      'Typography \u2014 Text VXA',
+      66,
+      lhXs,
+      lhMd,
+      lhXl
+    );
   }
 }
 

@@ -153,7 +153,8 @@ const CATEGORIES: Array<{
       groupOrder: 60,
       expectedType: 'STRING',
       themeProperty: (n) => `--vxa-font-family-${suffix(n, 'fontFamily/')}`,
-      inlineProperty: (n) => `--font-family-${suffix(n, 'fontFamily/')}`,
+      // Tailwind v4 uses --font-* (not --font-family-*) to generate font-* utilities.
+      inlineProperty: (n) => `--font-${suffix(n, 'fontFamily/')}`,
       inlineMode: 'varRef',
     },
   },
@@ -246,8 +247,10 @@ const CATEGORIES: Array<{
       groupOrder: 20,
       expectedType: 'FLOAT',
       themeProperty: (n) => `--vxa-border-width-${stripPrefix(n, ['borderWidth/', 'border-width/'])}`,
-      inlineProperty: (n) => `--border-width-${stripPrefix(n, ['borderWidth/', 'border-width/'])}`,
-      inlineMode: 'varRef',
+      // No --border-width-* namespace in Tailwind v4. Border widths from Figma
+      // are always in px, covered by built-in border-<n>px utilities.
+      inlineProperty: () => null,
+      inlineMode: 'skip',
     },
   },
   {
@@ -294,8 +297,10 @@ const CATEGORIES: Array<{
       groupOrder: 89,
       expectedType: 'FLOAT',
       themeProperty: (n) => `--vxa-opacity-${suffix(n, 'opacity/')}`,
-      inlineProperty: (n) => `--opacity-${suffix(n, 'opacity/')}`,
-      inlineMode: 'varRef',
+      // No --opacity-* namespace in Tailwind v4. Opacity from Figma is always
+      // a percentage, covered by built-in opacity-<n>% utilities.
+      inlineProperty: () => null,
+      inlineMode: 'skip',
     },
   },
   {
@@ -305,47 +310,60 @@ const CATEGORIES: Array<{
       groupOrder: 90,
       expectedType: 'FLOAT',
       // Stored as a unitless opacity FLOAT, not a dimension.
+      // Not a valid Tailwind token — theme-only.
       themeProperty: () => '--vxa-disabled',
-      inlineProperty: () => '--disabled',
-      inlineMode: 'varRef',
+      inlineProperty: () => null,
+      inlineMode: 'skip',
     },
   },
   {
-    matches: (n) =>
-      n.startsWith('width/') ||
-      n.startsWith('height/') ||
-      n.startsWith('minWidth/') ||
-      n.startsWith('min-width/') ||
-      n.startsWith('maxWidth/') ||
-      n.startsWith('max-width/'),
+    matches: (n) => n.startsWith('width/'),
     mapping: {
       group: 'Sizing',
       groupOrder: 75,
       expectedType: 'FLOAT',
-      themeProperty: (n) => {
-        if (n.startsWith('width/')) return `--vxa-width-${suffix(n, 'width/')}`;
-        if (n.startsWith('height/')) return `--vxa-height-${suffix(n, 'height/')}`;
-        if (n.startsWith('minWidth/') || n.startsWith('min-width/'))
-          return `--vxa-min-width-${stripPrefix(n, ['minWidth/', 'min-width/'])}`;
-        return `--vxa-max-width-${stripPrefix(n, ['maxWidth/', 'max-width/'])}`;
-      },
-      // Sizing tokens resolve through their own Tailwind v4 namespaces so
-      // they do NOT pollute --spacing-*. Only spacing/* feeds the spacing
-      // contract. Width/height/min-width/max-width tokens are size-specific
-      // and must not drive spacing utilities (p-*, m-*, gap-*).
-      //
-      // Tailwind v4 namespaces used:
-      //   --width-*     → w-* utilities
-      //   --height-*    → h-* utilities
-      //   --min-width-* → min-w-* utilities
-      //   --max-width-* → max-w-* utilities (named tokens; numeric max-w via container/*)
-      inlineProperty: (n) => {
-        if (n.startsWith('width/')) return `--width-${suffix(n, 'width/')}`;
-        if (n.startsWith('height/')) return `--height-${suffix(n, 'height/')}`;
-        if (n.startsWith('minWidth/') || n.startsWith('min-width/'))
-          return `--min-width-${stripPrefix(n, ['minWidth/', 'min-width/'])}`;
-        return `--max-width-${stripPrefix(n, ['maxWidth/', 'max-width/'])}`;
-      },
+      themeProperty: (n) => `--vxa-width-${suffix(n, 'width/')}`,
+      // Tailwind v4 has no --width-* namespace. --spacing-* is the sole
+      // namespace that drives w-*, h-*, min-w-*, max-w-*, p-*, m-*, gap-*.
+      // Sizing tokens merge into --spacing-* for utility generation;
+      // theme CSS preserves --vxa-width-* for direct var() usage.
+      inlineProperty: (n) => `--spacing-${suffix(n, 'width/')}`,
+      inlineMode: 'varRef',
+    },
+  },
+  {
+    matches: (n) => n.startsWith('height/'),
+    mapping: {
+      group: 'Sizing',
+      groupOrder: 75,
+      expectedType: 'FLOAT',
+      themeProperty: (n) => `--vxa-height-${suffix(n, 'height/')}`,
+      // See width/ comment — sizing merges into --spacing-*.
+      inlineProperty: (n) => `--spacing-${suffix(n, 'height/')}`,
+      inlineMode: 'varRef',
+    },
+  },
+  {
+    matches: (n) => n.startsWith('minWidth/') || n.startsWith('min-width/'),
+    mapping: {
+      group: 'Sizing',
+      groupOrder: 75,
+      expectedType: 'FLOAT',
+      themeProperty: (n) => `--vxa-min-width-${stripPrefix(n, ['minWidth/', 'min-width/'])}`,
+      // See width/ comment — sizing merges into --spacing-*.
+      inlineProperty: (n) => `--spacing-${stripPrefix(n, ['minWidth/', 'min-width/'])}`,
+      inlineMode: 'varRef',
+    },
+  },
+  {
+    matches: (n) => n.startsWith('maxWidth/') || n.startsWith('max-width/'),
+    mapping: {
+      group: 'Sizing',
+      groupOrder: 75,
+      expectedType: 'FLOAT',
+      themeProperty: (n) => `--vxa-max-width-${stripPrefix(n, ['maxWidth/', 'max-width/'])}`,
+      // See width/ comment — sizing merges into --spacing-*.
+      inlineProperty: (n) => `--spacing-${stripPrefix(n, ['maxWidth/', 'max-width/'])}`,
       inlineMode: 'varRef',
     },
   },
