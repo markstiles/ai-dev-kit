@@ -95,10 +95,29 @@ function normaliseText(value) {
     .trim();
 }
 
+function decodeHtmlDocument(value) {
+  const text = String(value || '').trim();
+  if (!text) {
+    return '';
+  }
+
+  if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'"))) {
+    try {
+      const parsed = JSON.parse(text);
+      if (typeof parsed === 'string') {
+        return parsed;
+      }
+    } catch {
+      return text;
+    }
+  }
+
+  return text;
+}
+
 function normaliseUrl(value) {
   return String(value || '')
-    .replace(/^https?:\/\/www\.forex\.com/i, '')
-    .replace(/^https?:\/\/[^/]+/i, '')
+    .replace(/^https?:\/\/([^.]+\.)*forex\.com/i, '')
     .trim();
 }
 
@@ -364,43 +383,145 @@ function extractNavigationGroups($, containerSelector) {
 function extractFooterLinkGroups($, containerSelector) {
   const groups = [];
   $(containerSelector).each((_, element) => {
-    const group = $(element);
-    const title = normaliseText(group.find('[data-as="h3"]').first().text());
-    const links = [];
-    group.find('a').each((__, linkElement) => {
-      links.push(extractLinkFromElement($, linkElement));
-    });
-    groups.push({ title, links, totalLinks: links.length });
+    groups.push(buildFooterGroupFromElement($, element));
   });
   return groups;
+}
+
+function extractFooterGroupTitle($, group) {
+  return normaliseText(
+    group
+      .find('.desc, [data-as="h3"], h2, h3, h4, .field-title, .field-heading')
+      .first()
+      .text()
+  );
+}
+
+function buildFooterGroupFromElement($, element, fallbackTitle = '') {
+  const group = $(element);
+  const title = extractFooterGroupTitle($, group) || normaliseText(fallbackTitle);
+  const links = [];
+  const images = [];
+
+  group.find('a').each((__, linkElement) => {
+    const link = extractLinkFromElement($, linkElement);
+    if (link.label || link.href || link.imageSrc) {
+      links.push(link);
+    }
+  });
+
+  group.find('img').each((__, imageElement) => {
+    const image = $(imageElement);
+    images.push({
+      alt: normaliseText(image.attr('alt')),
+      src: normaliseUrl(image.attr('src')),
+    });
+  });
+
+  return {
+    title,
+    links,
+    images,
+    totalLinks: links.length,
+    totalImages: images.length,
+  };
 }
 
 function extractFooterIconGroups($, containerSelector) {
   const groups = [];
   $(containerSelector).each((_, element) => {
-    const group = $(element);
-    const title = normaliseText(group.find('.desc').first().text());
-    const links = [];
-    const images = [];
-    group.find('a').each((__, linkElement) => {
-      links.push(extractLinkFromElement($, linkElement));
-    });
-    group.find('img').each((__, imageElement) => {
-      const image = $(imageElement);
-      images.push({
-        alt: normaliseText(image.attr('alt')),
-        src: normaliseUrl(image.attr('src')),
-      });
-    });
-    groups.push({
-      title,
-      links,
-      images,
-      totalLinks: links.length,
-      totalImages: images.length,
-    });
+    groups.push(buildFooterGroupFromElement($, element));
   });
   return groups;
+}
+
+function extractFooterGroupByTitle($, containerSelector, title) {
+  const expectedTitle = normaliseText(title).toLowerCase();
+  if (!expectedTitle) {
+    return null;
+  }
+
+  const match = $(containerSelector)
+    .toArray()
+    .find((element) => {
+      const sourceGroup = buildFooterGroupFromElement($, element);
+      const sourceTitle = normaliseText(sourceGroup.title).toLowerCase();
+      return sourceTitle === expectedTitle || sourceTitle.includes(expectedTitle);
+    });
+
+  return match ? buildFooterGroupFromElement($, match, title) : null;
+}
+
+function extractFooterLinksGroup($, selector, title) {
+  const links = extractLinksBySelector($, selector);
+  if (links.length === 0 && !title) {
+    return null;
+  }
+
+  return {
+    title: normaliseText(title),
+    links,
+    images: [],
+    totalLinks: links.length,
+    totalImages: 0,
+  };
+}
+
+function extractFooterImagesGroup($, selector, title) {
+  const images = $(selector)
+    .toArray()
+    .map((imageElement) => {
+      const image = $(imageElement);
+      return {
+        alt: normaliseText(image.attr('alt')),
+        src: normaliseUrl(image.attr('src')),
+      };
+    })
+    .filter((image) => image.alt || image.src);
+
+  if (images.length === 0 && !title) {
+    return null;
+  }
+
+  return {
+    title: normaliseText(title),
+    links: [],
+    images,
+    totalLinks: 0,
+    totalImages: images.length,
+  };
+}
+
+function extractFooterRichTextLinkGroupByTitle($, selector, title) {
+  const expectedTitle = normaliseText(title).toLowerCase();
+  if (!expectedTitle) {
+    return null;
+  }
+
+  const match = $(selector)
+    .toArray()
+    .find((element) => normaliseText($(element).text()).toLowerCase().includes(expectedTitle));
+
+  if (!match) {
+    return null;
+  }
+
+  const group = $(match);
+  const links = [];
+  group.find('a').each((__, linkElement) => {
+    const link = extractLinkFromElement($, linkElement);
+    if (link.label || link.href || link.imageSrc) {
+      links.push(link);
+    }
+  });
+
+  return {
+    title: normaliseText(title),
+    links,
+    images: [],
+    totalLinks: links.length,
+    totalImages: 0,
+  };
 }
 
 function extractRichTextBlocks($, containerSelector) {
@@ -710,6 +831,13 @@ function classifyFooterTarget(footerTarget) {
     orderedGroups: footerTarget.nested.filter((item) => item.type === 'Link Group'),
     logoImages: footerTarget.topLevelImages,
   };
+}
+
+function findFooterTargetGroupsByName(footerTarget, name) {
+  const expectedName = normaliseText(name).toLowerCase();
+  return footerTarget.orderedGroups.filter(
+    (item) => normaliseText(item?.name).toLowerCase() === expectedName
+  );
 }
 
 function directComparison(label, htmlValue, targetValue) {
@@ -1394,11 +1522,13 @@ function buildFooterSelectorConfig({ context, localeCode, fallbackAudit }) {
   const selectors = {
     navLogin: pickBestSelector(byKey.get('footer_nav_login')),
     navOpenAccount: pickBestSelector(byKey.get('footer_nav_open_account')),
-    navColumns: pickBestSelector(byKey.get('footer_nav_columns')) || '#footer .component.link-list.vertical',
-    iconGroups: pickBestSelector(byKey.get('footer_payment_methods')) || '#footer .icon-link-list',
-    supportTexts: pickBestSelector(byKey.get('footer_support_texts')) || '#footer .rich-text .component-content',
-    legalLinks: pickBestSelector(byKey.get('footer_legal_links')) || '#footer .snippet a',
-    utilityLinks: pickBestSelector(byKey.get('footer_utilities')) || '#footer .snippet a',
+    navColumns: '#landing-footer-content .component.link-list.vertical, #landing-footer-content .link-list.vertical, #footer .component.link-list.vertical, #footer .link-list.vertical, .component.link-list.vertical',
+    iconGroups: '#landing-footer-content .icon-link-list, #footer .icon-link-list, #footer .component.icon-link-list, .component.icon-link-list',
+    supportTexts: '#landing-footer-content .rich-text .component-content, #footer .rich-text .component-content, .component.rich-text .component-content',
+    legalLinks: '#footer .horizontal .link-list-wrapper a, #landing-footer-content .horizontal .link-list-wrapper a, .horizontal .link-list-wrapper a',
+    utilityLinks: '#footer .order-lg-last .link-list-wrapper a, #landing-footer-content .order-lg-last .link-list-wrapper a, .order-lg-last .link-list-wrapper a',
+    contactHelpText: '#footer .component.rich-text .component-content p, #landing-footer-content .component.rich-text .component-content p, .component.rich-text .component-content p',
+    contactLogoImages: '#footer .file-type-icon-media-link img, #landing-footer-content .file-type-icon-media-link img, .file-type-icon-media-link img',
   };
 
   return {
@@ -1506,7 +1636,7 @@ export async function generateFooterSelectorAudit(options = {}) {
       continue;
     }
 
-    const html = readFileSync(auditFile.htmlPath, 'utf-8');
+    const html = decodeHtmlDocument(readFileSync(auditFile.htmlPath, 'utf-8'));
     const $ = cheerio.load(html);
     results.push({
       status: auditFile.htmlFile.endsWith('about-us.html') ? 'fallback-guide-page' : 'homepage',
@@ -1545,8 +1675,13 @@ export async function collectGlobalElementsAnalysis(options = {}) {
 
   const runtime = await createRuntime(context, config);
   const { cheerio } = loadDependencies(context.siteRoot);
-  const html = readFileSync(config.htmlPath, 'utf-8');
+  const html = decodeHtmlDocument(readFileSync(config.htmlPath, 'utf-8'));
   const $ = cheerio.load(html);
+  const footerAuditFile = resolveAuditHtmlFile(context, config.localeCode);
+  const footerHtmlPath = footerAuditFile?.htmlPath || config.htmlPath;
+  const footerHtmlFile = footerAuditFile?.htmlFile || config.sample.htmlFile;
+  const footerHtml = decodeHtmlDocument(readFileSync(footerHtmlPath, 'utf-8'));
+  const $footer = cheerio.load(footerHtml);
 
   const headResults = context.mapping.head.fields.map((field) => ({
     key: field.key,
@@ -1562,9 +1697,9 @@ export async function collectGlobalElementsAnalysis(options = {}) {
   );
 
   const footerSelectorAudit = buildFooterSelectorAuditForDocument({
-    $,
+    $: $footer,
     localeCode: config.localeCode,
-    htmlFile: config.sample.htmlFile,
+    htmlFile: footerHtmlFile,
   });
   const footerSelectorConfig = buildFooterSelectorConfig({
     context,
@@ -1577,9 +1712,45 @@ export async function collectGlobalElementsAnalysis(options = {}) {
   );
 
   const footerCtaSources = [
-    extractFirstLink($, footerSelectorConfig.selectors.navLogin),
-    extractFirstLink($, footerSelectorConfig.selectors.navOpenAccount),
+    extractFirstLink($footer, footerSelectorConfig.selectors.navLogin),
+    extractFirstLink($footer, footerSelectorConfig.selectors.navOpenAccount),
   ].filter(Boolean);
+
+  const footerPaymentMethodsSource = extractFooterGroupByTitle(
+    $footer,
+    footerSelectorConfig.selectors.iconGroups,
+    'We accept'
+  );
+  const footerAppDownloadsSource = extractFooterGroupByTitle(
+    $footer,
+    footerSelectorConfig.selectors.iconGroups,
+    'Download now'
+  );
+  const footerContactUsSource = extractFooterRichTextLinkGroupByTitle(
+    $footer,
+    footerSelectorConfig.selectors.contactHelpText,
+    'Need help?'
+  );
+  const footerSocialMediaSource = extractFooterGroupByTitle(
+    $footer,
+    footerSelectorConfig.selectors.iconGroups,
+    'Connect'
+  );
+  const footerContactLogoSource = extractFooterImagesGroup(
+    $footer,
+    footerSelectorConfig.selectors.contactLogoImages,
+    'Part of StoneX'
+  );
+  const footerLegalLinksSource = extractFooterLinksGroup(
+    $footer,
+    footerSelectorConfig.selectors.legalLinks,
+    'Legal'
+  );
+  const footerUtilityLinksSource = extractFooterLinksGroup(
+    $footer,
+    footerSelectorConfig.selectors.utilityLinks,
+    'Utilities'
+  );
 
   const headerDirect = [
     directComparison(
@@ -1632,32 +1803,65 @@ export async function collectGlobalElementsAnalysis(options = {}) {
     ),
     orderedComparison(
       'Footer primary columns',
-      extractFooterLinkGroups($, footerSelectorConfig.selectors.navColumns),
+      extractFooterLinkGroups($footer, footerSelectorConfig.selectors.navColumns),
       footerTarget.orderedGroups.filter((item) => item.links.length > 0),
       (item) => `${item.title} (${item.totalLinks} links)`,
       (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links)`
     ),
     orderedComparison(
-      'Footer supporting icon groups',
-      extractFooterIconGroups($, footerSelectorConfig.selectors.iconGroups),
-      footerTarget.orderedGroups.filter(
-        (item) => item.images.length > 0 || /contact|social|download|payment/i.test(item.name)
-      ),
+      'Footer sub 1 - Payment methods - We accept',
+      footerPaymentMethodsSource ? [footerPaymentMethodsSource] : [],
+      findFooterTargetGroupsByName(footerTarget, 'Footer sub 1 - Payment methods - We accept'),
+      (item) => `${item.title} (${item.totalLinks} links, ${item.totalImages} images)`,
+      (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links, ${item.images.length} images)`
+    ),
+    orderedComparison(
+      'Footer sub 2 - Apps downloads - Download now',
+      footerAppDownloadsSource ? [footerAppDownloadsSource] : [],
+      findFooterTargetGroupsByName(footerTarget, 'Footer sub 2 - Apps downloads - Download now'),
+      (item) => `${item.title} (${item.totalLinks} links, ${item.totalImages} images)`,
+      (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links, ${item.images.length} images)`
+    ),
+    orderedComparison(
+      'Footer sub 3 - Contact us - Need help?',
+      footerContactUsSource ? [footerContactUsSource] : [],
+      findFooterTargetGroupsByName(footerTarget, 'Footer sub 3 - Contact us - Need help?'),
+      (item) => `${item.title} (${item.totalLinks} links, ${item.totalImages} images)`,
+      (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links, ${item.images.length} images)`
+    ),
+    orderedComparison(
+      'Footer sub 4 - Social media - Connect',
+      footerSocialMediaSource ? [footerSocialMediaSource] : [],
+      findFooterTargetGroupsByName(footerTarget, 'Footer sub 4 - Social media - Connect'),
+      (item) => `${item.title} (${item.totalLinks} links, ${item.totalImages} images)`,
+      (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links, ${item.images.length} images)`
+    ),
+    orderedComparison(
+      'Footer sub 5 - Contact logo - Part of StoneX',
+      footerContactLogoSource ? [footerContactLogoSource] : [],
+      findFooterTargetGroupsByName(footerTarget, 'Footer sub 5 - Contact logo - Part of StoneX'),
       (item) => `${item.title} (${item.totalLinks} links, ${item.totalImages} images)`,
       (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links, ${item.images.length} images)`
     ),
     orderedComparison(
       'Footer rich text support blocks',
-      extractRichTextBlocks($, footerSelectorConfig.selectors.supportTexts),
+      extractRichTextBlocks($footer, footerSelectorConfig.selectors.supportTexts),
       footerTarget.orderedGroups.filter((item) => item.description),
       (item) => item.text,
       (item) => `${item.name}${item.description ? ` / ${item.description}` : ''}`
     ),
     orderedComparison(
-      'Footer legal and utility links',
-      footerBottomLinks,
-      footerTarget.orderedGroups.filter((item) => /legal|utilit/i.test(item.name)),
-      (item) => `${item.label || item.gtmName} -> ${item.href}`,
+      'Footer sub 6 - Horizontal - Legal',
+      footerLegalLinksSource ? [footerLegalLinksSource] : [],
+      findFooterTargetGroupsByName(footerTarget, 'Footer sub 6 - Horizontal - Legal'),
+      (item) => `${item.title} (${item.totalLinks} links)`,
+      (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links)`
+    ),
+    orderedComparison(
+      'Footer sub 7 - Botton - Utilities',
+      footerUtilityLinksSource ? [footerUtilityLinksSource] : [],
+      findFooterTargetGroupsByName(footerTarget, 'Footer sub 7 - Botton - Utilities'),
+      (item) => `${item.title} (${item.totalLinks} links)`,
       (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links)`
     ),
   ];

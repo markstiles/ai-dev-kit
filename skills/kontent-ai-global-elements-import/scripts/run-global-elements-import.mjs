@@ -241,6 +241,18 @@ function collectTargetGroupUrls(target = {}) {
   return [...new Set(urls)];
 }
 
+function hasRenderableGroupContent(source = {}) {
+  return Boolean(
+    (Array.isArray(source?.links) && source.links.length)
+    || (Array.isArray(source?.promoLinks) && source.promoLinks.length)
+    || (Array.isArray(source?.iconLinks) && source.iconLinks.length)
+    || (Array.isArray(source?.images) && source.images.length)
+    || (Array.isArray(source?.subgroups) && source.subgroups.length)
+    || source?.src
+    || source?.imageSrc
+  );
+}
+
 function findLinkGroupMatchByUrl(source, candidates = []) {
   const sourceUrls = collectSourceGroupUrls(source);
   if (sourceUrls.length === 0) {
@@ -348,7 +360,18 @@ function getErrorStatus(error) {
 }
 
 function getErrorMessage(error) {
-  return String(error?.response?.data?.message || error?.message || '').trim();
+  const baseMessage = String(error?.response?.data?.message || error?.message || '').trim();
+  const validationErrors = Array.isArray(error?.response?.data?.validation_errors)
+    ? error.response.data.validation_errors
+      .map((entry) => String(entry?.message || entry?.error_message || entry?.property_name || '').trim())
+      .filter(Boolean)
+    : [];
+
+  if (!validationErrors.length) {
+    return baseMessage;
+  }
+
+  return [baseMessage, ...validationErrors].filter(Boolean).join(' | ');
 }
 
 async function upsertVariantWithRetry(client, itemId, languageId, elements, options = {}) {
@@ -374,6 +397,15 @@ function buildElement(elementId, value) {
 
 function getElementRawValue(elementMap, elementId) {
   return elementMap?.[elementId]?.raw ?? null;
+}
+
+function getElementValueWithFallback(primaryMap, fallbackMap, elementId) {
+  const primaryValue = normaliseText(getElementRawValue(primaryMap, elementId));
+  if (primaryValue) {
+    return primaryValue;
+  }
+
+  return normaliseText(getElementRawValue(fallbackMap, elementId));
 }
 
 function toReferenceArray(value) {
@@ -403,6 +435,10 @@ async function buildReferencedTarget(client, ref, languageId) {
   }
 
   const item = await client.getContentItem(refId);
+  if (!item?.id) {
+    return null;
+  }
+
   const target = {
     id: item.id,
     name: item.name,
@@ -422,7 +458,7 @@ async function buildReferencedTarget(client, ref, languageId) {
       ? await client.getLanguageVariant(refId, defaultLanguageId)
       : null;
     const elementMap = variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {});
-    target.title = normaliseText(getElementRawValue(elementMap, FIELD_IDS.linkGroup.title));
+    target.title = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.linkGroup.title);
   }
 
   if (item.type?.id === TYPE_IDS.link) {
@@ -431,8 +467,8 @@ async function buildReferencedTarget(client, ref, languageId) {
       ? await client.getLanguageVariant(refId, defaultLanguageId)
       : null;
     const elementMap = variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {});
-    target.label = normaliseText(getElementRawValue(elementMap, FIELD_IDS.link.label));
-    target.href = normaliseText(getElementRawValue(elementMap, FIELD_IDS.link.urlExternal));
+    target.label = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.link.label);
+    target.href = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.link.urlExternal);
   }
 
   return target;
@@ -455,7 +491,7 @@ async function hydrateLinkGroupTarget(client, itemId, languageId, target = {}) {
     ...target,
     id: itemId,
     type: target?.type || 'Link Group',
-    title: normaliseText(target?.title || getElementRawValue(elementMap, FIELD_IDS.linkGroup.title)),
+    title: normaliseText(target?.title || getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.linkGroup.title)),
     detailLinks: detailLinks.filter(Boolean),
     links: links.filter(Boolean),
     groups: groups.filter(Boolean),
@@ -753,7 +789,7 @@ async function updateMegamenuTemplateGroup({ client, itemId, languageId, source,
     blocked.push({ type: 'group-overflow', itemId, note: `${note} icon links`, sourceCount: fallbackIconLinks.length, targetCount: 0 });
   }
 
-  const sourceSubgroups = Array.isArray(source?.subgroups) ? source.subgroups : [];
+  const sourceSubgroups = (Array.isArray(source?.subgroups) ? source.subgroups : []).filter(hasRenderableGroupContent);
   const ensuredNestedGroups = [];
   const remainingNestedGroups = [...nestedGroups];
 
@@ -960,7 +996,7 @@ async function updateLinkGroup({ client, itemId, languageId, source, target, exe
     });
   }
 
-  const groups = Array.isArray(source?.subgroups) ? source.subgroups : [];
+  const groups = (Array.isArray(source?.subgroups) ? source.subgroups : []).filter(hasRenderableGroupContent);
   const targetGroups = await ensureGroupTargets({
     client,
     itemId,
@@ -1132,83 +1168,22 @@ async function insertOverflowLinkGroupLinks({ client, groupItemId, languageId, c
   ]);
 }
 
-async function executeOperation({ client, operation, group, languageId, execute, changes, blocked }) {
+function recordSkippedOperation(blocked, group, operation) {
   const action = operation.action;
   if (action === 'report-only' || action === 'review-direct-value' || action === 'leave-unused-slot' || action === 'no-op') {
     blocked.push({ type: 'skipped', action, group: group.groupName, section: group.sectionName || null, slot: operation.slot || null });
+    return true;
+  }
+
+  return false;
+}
+
+async function executeGenericOperation({ client, operation, group, languageId, execute, changes, blocked }) {
+  if (recordSkippedOperation(blocked, group, operation)) {
     return null;
   }
 
-  if (action === 'create-overflow-slot') {
-    if (
-      group.sectionName === 'Header ordered link slots' ||
-      group.sectionName === 'Umbrella - Language selector' ||
-      group.sectionName === 'Umbrella - Left links'
-    ) {
-      return {
-        kind: 'header-top-level-link',
-        createdId: await createOverflowHeaderLink({
-          client,
-          headerItemId: group.targetItemId,
-          languageId,
-          source: operation.source,
-          slot: operation.slot,
-          execute,
-          changes,
-        }),
-      };
-    }
-
-    if (group.sectionName === 'Footer CTA slots') {
-      const created = await createLinkItem({
-        client,
-        parentItemId: group.targetItemId,
-        languageId,
-        source: operation.source,
-        execute,
-        changes,
-        note: `Footer CTA overflow slot ${operation.slot}`,
-      });
-
-      return {
-        kind: 'footer-top-level-link',
-        createdId: created?.id || null,
-      };
-    }
-
-    if (group.sectionName === 'Footer legal and utility links') {
-      const utilityGroup = group.operations
-        ?.filter((entry) => entry.action === 'update-existing-slot' && entry.target?.type === 'Link Group')
-        ?.map((entry) => entry.target)
-        ?.find((target) => /bottom|utilit/i.test(`${target?.name || ''} ${target?.title || ''}`));
-
-      if (!utilityGroup?.id) {
-        blocked.push({ type: 'unsupported-overflow', group: group.groupName, section: group.sectionName, slot: operation.slot });
-        return null;
-      }
-
-      const created = await createLinkItem({
-        client,
-        parentItemId: utilityGroup.id,
-        languageId,
-        source: operation.source,
-        execute,
-        changes,
-        note: `Footer legal/utilities overflow slot ${operation.slot}`,
-      });
-
-      return {
-        kind: 'footer-utility-group-link',
-        parentGroupId: utilityGroup.id,
-        createdId: created?.id || null,
-      };
-    }
-
-    if (group.sectionName !== 'Header ordered link slots') {
-      blocked.push({ type: 'unsupported-overflow', group: group.groupName, section: group.sectionName, slot: operation.slot });
-      return null;
-    }
-  }
+  const action = operation.action;
 
   if (action !== 'update-existing-slot') {
     blocked.push({ type: 'unsupported-action', action, group: group.groupName, section: group.sectionName || null });
@@ -1278,6 +1253,108 @@ async function executeOperation({ client, operation, group, languageId, execute,
 
   blocked.push({ type: 'unsupported-target-type', targetType: target.type, targetId: target.id, group: group.groupName });
   return null;
+}
+
+async function executeHeaderOperation({ client, operation, group, languageId, execute, changes, blocked }) {
+  if (recordSkippedOperation(blocked, group, operation)) {
+    return null;
+  }
+
+  if (operation.action === 'create-overflow-slot') {
+    if (
+      group.sectionName === 'Header ordered link slots'
+      || group.sectionName === 'Umbrella - Language selector'
+      || group.sectionName === 'Umbrella - Left links'
+    ) {
+      return {
+        kind: 'header-top-level-link',
+        createdId: await createOverflowHeaderLink({
+          client,
+          headerItemId: group.targetItemId,
+          languageId,
+          source: operation.source,
+          slot: operation.slot,
+          execute,
+          changes,
+        }),
+      };
+    }
+
+    blocked.push({ type: 'unsupported-overflow', group: group.groupName, section: group.sectionName, slot: operation.slot });
+    return null;
+  }
+
+  return executeGenericOperation({ client, operation, group, languageId, execute, changes, blocked });
+}
+
+async function executeFooterOperation({ client, operation, group, languageId, execute, changes, blocked }) {
+  if (recordSkippedOperation(blocked, group, operation)) {
+    return null;
+  }
+
+  if (operation.action === 'create-overflow-slot') {
+    if (group.sectionName === 'Footer CTA slots') {
+      const created = await createLinkItem({
+        client,
+        parentItemId: group.targetItemId,
+        languageId,
+        source: operation.source,
+        execute,
+        changes,
+        note: `Footer CTA overflow slot ${operation.slot}`,
+      });
+
+      return {
+        kind: 'footer-top-level-link',
+        createdId: created?.id || null,
+      };
+    }
+
+    if (group.sectionName === 'Footer legal and utility links') {
+      const utilityGroup = group.operations
+        ?.filter((entry) => entry.action === 'update-existing-slot' && entry.target?.type === 'Link Group')
+        ?.map((entry) => entry.target)
+        ?.find((target) => /bottom|utilit/i.test(`${target?.name || ''} ${target?.title || ''}`));
+
+      if (!utilityGroup?.id) {
+        blocked.push({ type: 'unsupported-overflow', group: group.groupName, section: group.sectionName, slot: operation.slot });
+        return null;
+      }
+
+      const created = await createLinkItem({
+        client,
+        parentItemId: utilityGroup.id,
+        languageId,
+        source: operation.source,
+        execute,
+        changes,
+        note: `Footer legal/utilities overflow slot ${operation.slot}`,
+      });
+
+      return {
+        kind: 'footer-utility-group-link',
+        parentGroupId: utilityGroup.id,
+        createdId: created?.id || null,
+      };
+    }
+
+    blocked.push({ type: 'unsupported-overflow', group: group.groupName, section: group.sectionName, slot: operation.slot });
+    return null;
+  }
+
+  return executeGenericOperation({ client, operation, group, languageId, execute, changes, blocked });
+}
+
+async function executeOperationByScope({ scope, client, operation, group, languageId, execute, changes, blocked }) {
+  if (scope === 'header') {
+    return executeHeaderOperation({ client, operation, group, languageId, execute, changes, blocked });
+  }
+
+  if (scope === 'footer') {
+    return executeFooterOperation({ client, operation, group, languageId, execute, changes, blocked });
+  }
+
+  return executeGenericOperation({ client, operation, group, languageId, execute, changes, blocked });
 }
 
 function cloneOperationWith(overrides, operation) {
@@ -1392,6 +1469,196 @@ function normalisePlanGroup(group) {
   return group;
 }
 
+function getPlanGroupScope(group) {
+  const groupName = normaliseText(group?.groupName).toLowerCase();
+  const sectionName = normaliseText(group?.sectionName).toLowerCase();
+
+  if (groupName.startsWith('footer') || sectionName.startsWith('footer')) {
+    return 'footer';
+  }
+
+  if (
+    groupName.startsWith('header')
+    || groupName.startsWith('head-')
+    || sectionName.startsWith('header')
+    || sectionName.startsWith('umbrella')
+    || sectionName.startsWith('megamenu')
+    || sectionName.startsWith('nav -')
+  ) {
+    return 'header';
+  }
+
+  return 'other';
+}
+
+async function executeScopedGroups({ scope, groups, client, languageId, execute, changes, blocked, onCreatedResult }) {
+  for (const rawGroup of groups) {
+    const group = normalisePlanGroup(rawGroup);
+    for (const operation of group.operations || []) {
+      let createdResult = null;
+      try {
+        createdResult = await executeOperationByScope({
+          scope,
+          client,
+          operation,
+          group,
+          languageId,
+          execute,
+          changes,
+          blocked,
+        });
+      } catch (error) {
+        blocked.push({
+          type: 'execution-blocked',
+          action: operation.action,
+          group: group.groupName,
+          section: group.sectionName || null,
+          slot: operation.slot || null,
+          status: getErrorStatus(error),
+          reason: getErrorMessage(error) || 'Unknown error',
+        });
+      }
+
+      if (createdResult && onCreatedResult) {
+        onCreatedResult(createdResult);
+      }
+    }
+  }
+}
+
+async function executeHeaderPlan({ plan, client, languageId, execute, changes, blocked }) {
+  const headerGroups = (plan.groups || []).filter((group) => getPlanGroupScope(group) === 'header');
+  const createdHeaderOverflowIds = [];
+
+  await executeScopedGroups({
+    scope: 'header',
+    groups: headerGroups,
+    client,
+    languageId,
+    execute,
+    changes,
+    blocked,
+    onCreatedResult: (createdResult) => {
+      if (createdResult?.kind === 'header-top-level-link' && createdResult.createdId) {
+        createdHeaderOverflowIds.push(createdResult.createdId);
+      }
+    },
+  });
+
+  if (createdHeaderOverflowIds.length === 0) {
+    return;
+  }
+
+  try {
+    await insertOverflowHeaderLinks({
+      client,
+      headerItemId: plan.targets?.header?.itemId,
+      languageId,
+      createdIds: createdHeaderOverflowIds,
+      execute,
+      changes,
+    });
+  } catch (error) {
+    blocked.push({
+      type: 'execution-blocked',
+      action: 'insert-header-overflow-links',
+      group: 'header',
+      section: 'Header ordered link slots',
+      slot: null,
+      status: getErrorStatus(error),
+      reason: getErrorMessage(error) || 'Unknown error',
+    });
+  }
+}
+
+async function executeFooterPlan({ plan, client, languageId, execute, changes, blocked }) {
+  const footerGroups = (plan.groups || []).filter((group) => getPlanGroupScope(group) === 'footer');
+  const createdFooterTopLevelLinkIds = [];
+  const createdFooterUtilityLinkIdsByParent = new Map();
+
+  await executeScopedGroups({
+    scope: 'footer',
+    groups: footerGroups,
+    client,
+    languageId,
+    execute,
+    changes,
+    blocked,
+    onCreatedResult: (createdResult) => {
+      if (createdResult?.kind === 'footer-top-level-link' && createdResult.createdId) {
+        createdFooterTopLevelLinkIds.push(createdResult.createdId);
+      }
+
+      if (createdResult?.kind === 'footer-utility-group-link' && createdResult.createdId) {
+        const existing = createdFooterUtilityLinkIdsByParent.get(createdResult.parentGroupId) || [];
+        existing.push(createdResult.createdId);
+        createdFooterUtilityLinkIdsByParent.set(createdResult.parentGroupId, existing);
+      }
+    },
+  });
+
+  if (createdFooterTopLevelLinkIds.length > 0) {
+    try {
+      await insertOverflowTopLevelLinks({
+        client,
+        rootItemId: plan.targets?.footer?.itemId,
+        languageId,
+        createdIds: createdFooterTopLevelLinkIds,
+        execute,
+        changes,
+        note: 'Footer CTA slots',
+      });
+    } catch (error) {
+      blocked.push({
+        type: 'execution-blocked',
+        action: 'insert-footer-top-level-link-refs',
+        group: 'footer',
+        section: 'Footer CTA slots',
+        slot: null,
+        status: getErrorStatus(error),
+        reason: getErrorMessage(error) || 'Unknown error',
+      });
+    }
+  }
+
+  for (const [parentGroupId, createdIds] of createdFooterUtilityLinkIdsByParent.entries()) {
+    try {
+      await insertOverflowLinkGroupLinks({
+        client,
+        groupItemId: parentGroupId,
+        languageId,
+        createdIds,
+        execute,
+        changes,
+        note: 'Footer legal and utility links',
+      });
+    } catch (error) {
+      blocked.push({
+        type: 'execution-blocked',
+        action: 'insert-footer-utility-link-refs',
+        group: 'footer',
+        section: 'Footer legal and utility links',
+        slot: null,
+        status: getErrorStatus(error),
+        reason: getErrorMessage(error) || 'Unknown error',
+      });
+    }
+  }
+}
+
+async function executeOtherPlanGroups({ plan, client, languageId, execute, changes, blocked }) {
+  const otherGroups = (plan.groups || []).filter((group) => getPlanGroupScope(group) === 'other');
+  await executeScopedGroups({
+    scope: 'other',
+    groups: otherGroups,
+    client,
+    languageId,
+    execute,
+    changes,
+    blocked,
+  });
+}
+
 async function ensureRootVariant({ client, itemId, languageId, execute, changes, label }) {
   if (!itemId || !languageId || !defaultLanguageId || defaultLanguageId === languageId) {
     return;
@@ -1453,9 +1720,6 @@ async function main() {
 
   const changes = [];
   const blocked = [];
-  const createdHeaderOverflowIds = [];
-  const createdFooterTopLevelLinkIds = [];
-  const createdFooterUtilityLinkIdsByParent = new Map();
 
   await ensureRootVariant({
     client,
@@ -1475,118 +1739,9 @@ async function main() {
     label: 'Footer',
   });
 
-  for (const rawGroup of plan.groups || []) {
-    const group = normalisePlanGroup(rawGroup);
-    for (const operation of group.operations || []) {
-      let createdResult = null;
-      try {
-        createdResult = await executeOperation({
-          client,
-          operation,
-          group,
-          languageId,
-          execute,
-          changes,
-          blocked,
-        });
-      } catch (error) {
-        blocked.push({
-          type: 'execution-blocked',
-          action: operation.action,
-          group: group.groupName,
-          section: group.sectionName || null,
-          slot: operation.slot || null,
-          status: getErrorStatus(error),
-          reason: getErrorMessage(error) || 'Unknown error',
-        });
-      }
-
-      if (createdResult?.kind === 'header-top-level-link' && createdResult.createdId) {
-        createdHeaderOverflowIds.push(createdResult.createdId);
-      }
-
-      if (createdResult?.kind === 'footer-top-level-link' && createdResult.createdId) {
-        createdFooterTopLevelLinkIds.push(createdResult.createdId);
-      }
-
-      if (createdResult?.kind === 'footer-utility-group-link' && createdResult.createdId) {
-        const existing = createdFooterUtilityLinkIdsByParent.get(createdResult.parentGroupId) || [];
-        existing.push(createdResult.createdId);
-        createdFooterUtilityLinkIdsByParent.set(createdResult.parentGroupId, existing);
-      }
-    }
-  }
-
-  if (createdHeaderOverflowIds.length > 0) {
-    try {
-      await insertOverflowHeaderLinks({
-        client,
-        headerItemId: plan.targets?.header?.itemId,
-        languageId,
-        createdIds: createdHeaderOverflowIds,
-        execute,
-        changes,
-      });
-    } catch (error) {
-      blocked.push({
-        type: 'execution-blocked',
-        action: 'insert-header-overflow-links',
-        group: 'header',
-        section: 'Header ordered link slots',
-        slot: null,
-        status: getErrorStatus(error),
-        reason: getErrorMessage(error) || 'Unknown error',
-      });
-    }
-  }
-
-  if (createdFooterTopLevelLinkIds.length > 0) {
-    try {
-      await insertOverflowTopLevelLinks({
-        client,
-        rootItemId: plan.targets?.footer?.itemId,
-        languageId,
-        createdIds: createdFooterTopLevelLinkIds,
-        execute,
-        changes,
-        note: 'Footer CTA slots',
-      });
-    } catch (error) {
-      blocked.push({
-        type: 'execution-blocked',
-        action: 'insert-footer-top-level-link-refs',
-        group: 'footer',
-        section: 'Footer CTA slots',
-        slot: null,
-        status: getErrorStatus(error),
-        reason: getErrorMessage(error) || 'Unknown error',
-      });
-    }
-  }
-
-  for (const [parentGroupId, createdIds] of createdFooterUtilityLinkIdsByParent.entries()) {
-    try {
-      await insertOverflowLinkGroupLinks({
-        client,
-        groupItemId: parentGroupId,
-        languageId,
-        createdIds,
-        execute,
-        changes,
-        note: 'Footer legal and utility links',
-      });
-    } catch (error) {
-      blocked.push({
-        type: 'execution-blocked',
-        action: 'insert-footer-utility-link-refs',
-        group: 'footer',
-        section: 'Footer legal and utility links',
-        slot: null,
-        status: getErrorStatus(error),
-        reason: getErrorMessage(error) || 'Unknown error',
-      });
-    }
-  }
+  await executeHeaderPlan({ plan, client, languageId, execute, changes, blocked });
+  await executeFooterPlan({ plan, client, languageId, execute, changes, blocked });
+  await executeOtherPlanGroups({ plan, client, languageId, execute, changes, blocked });
 
   const log = {
     generatedAt: new Date().toISOString(),

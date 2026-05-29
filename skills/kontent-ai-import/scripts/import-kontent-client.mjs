@@ -104,6 +104,23 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
     viewedVariants: new Map(),
   };
 
+  function cacheItem(item) {
+    if (!item?.id) {
+      return item;
+    }
+
+    if (cache.itemsById) {
+      cache.itemsById.set(item.id, item);
+    }
+
+    if (cache.itemsByCodename && item.codename) {
+      cache.itemsByCodename.set(item.codename, item);
+    }
+
+    cache.viewedItems.set(item.id, item);
+    return item;
+  }
+
   async function ensureContentTypes() {
     if (cache.contentTypesById) return;
     const response = await client.listContentTypes().toAllPromise();
@@ -154,14 +171,7 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
   async function viewItemByCodename(codename) {
     try {
       const response = await client.viewContentItem().byItemCodename(codename).toPromise();
-      const item = response.data;
-      await ensureItems();
-      cache.itemsById.set(item.id, item);
-      if (item.codename) {
-        cache.itemsByCodename.set(item.codename, item);
-      }
-      cache.viewedItems.set(item.id, item);
-      return item;
+      return cacheItem(response.data);
     } catch (error) {
       if (isNotFound(error)) {
         return null;
@@ -207,17 +217,22 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
     },
 
     async getContentItem(itemId) {
-      await ensureItems();
-      if (cache.itemsById.has(itemId)) {
+      if (cache.itemsById?.has(itemId)) {
         return cache.itemsById.get(itemId);
       }
       if (cache.viewedItems.has(itemId)) {
         return cache.viewedItems.get(itemId);
       }
 
-      const response = await client.viewContentItem().byItemId(itemId).toPromise();
-      cache.viewedItems.set(itemId, response.data);
-      return response.data;
+      try {
+        const response = await client.viewContentItem().byItemId(itemId).toPromise();
+        return cacheItem(response.data);
+      } catch (error) {
+        if (isNotFound(error)) {
+          return null;
+        }
+        throw error;
+      }
     },
 
     async getLanguageVariant(itemId, languageId) {
