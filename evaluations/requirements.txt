@@ -3,3 +3,4 @@ mlflow
 pandas
 scikit-learn
 pytest
+openai
