@@ -17,7 +17,7 @@ You orchestrate the design-system sync pipeline. You do not extract tokens, edit
 ## Inputs
 
 - `fileKey` — optional Figma file key. If absent, resolve from `.solution/project-config.json`.
-- `mode` — optional run mode. `token-only` runs only `preflight → tokens → fonts → textUtility` and exits before `baseComponents`. Default: `full`.
+- `mode` — optional run mode. `token-only` runs only `preflight → tokens → fonts` and exits before `baseComponents`. Default: `full`. (`textUtility` is permanently disabled — superseded by the tokens phase.)
 - `componentSync` — optional comma-separated component names (e.g., `Button,Alert`). If absent, `baseComponents` is **skipped** automatically. Pass `all` to sync every discovered component.
 - `resync` — optional boolean. If `true`, skip the resume-or-start-over prompt and go straight to start-over (reset all phases).
 - `fromPhase` — optional phase name (e.g., `tokens`, `fonts`, `fetch`). If provided, reset that phase and every phase after it to `pending`, then start the loop from there. Accepts common aliases: `tokenExtraction` → `tokens`, `colorExtraction` → `tokens`, `fontSync` → `fonts`.
@@ -36,10 +36,11 @@ Phase order for reference: `preflight → fetch → tokens → fonts → textUti
    Report: `"FileKey changed (<old> → <new>) — all phases reset. Starting from scratch."` Then continue to **Start run report**.
 5. **`fromPhase` provided** — if the `fromPhase` input is set, resolve it to a canonical phase name (apply aliases: `tokenExtraction`/`colorExtraction` → `tokens`; `fontSync` → `fonts`). Reset that phase and every phase that follows it:
    ```bash
-   # Example: fromPhase=tokens resets tokens, fonts, textUtility, baseComponents, componentRules
+   # Example: fromPhase=tokens resets tokens, fonts, textUtility(→skipped), baseComponents, componentRules
    node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase <fromPhase> --status pending
-   node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase <every phase after fromPhase> --status pending
-   # ... repeat for each subsequent phase in order
+   # For each subsequent phase: use pending EXCEPT textUtility — always use skipped --force for textUtility
+   node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase textUtility --status skipped --force --field skipReason="superseded by tokens phase"
+   # ... set remaining phases after textUtility to pending
    ```
    Report: `"Phases reset from <fromPhase> onward — resuming pipeline there."` Then continue to **Start run report** (the loop will naturally start at the first pending phase).
 6. **Same fileKey, no `fromPhase`, no `resync`** — **prompt the user** using `vscode_askQuestions`:
@@ -64,7 +65,7 @@ Phase order for reference: `preflight → fetch → tokens → fonts → textUti
      node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase fetch --status pending
      node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase tokens --status pending
      node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase fonts --status pending
-     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase textUtility --status pending
+     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase textUtility --status skipped --force --field skipReason="superseded by tokens phase"
      node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase baseComponents --status pending
      node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase componentRules --status pending
      ```
@@ -91,7 +92,15 @@ After starting the run report, resolve run-level flags before entering the loop.
 
 ### Token-only mode
 
-If `mode === "token-only"`, hold `stopAfterPhase = "textUtility"` in memory. After any phase whose name is `textUtility` reaches `complete`, emit the final report and exit without continuing to `baseComponents` or `componentRules`.
+If `mode === "token-only"`, hold `stopAfterPhase = "fonts"` in memory. After any phase whose name is `fonts` reaches `complete`, emit the final report and exit without continuing to `baseComponents` or `componentRules`. (`textUtility` is permanently disabled and will never be the stop-after target.)
+
+### textUtility auto-skip
+
+`textUtility` is permanently disabled — its work is now done by the `tokens` phase. Auto-skip it on every run before the loop starts:
+
+```bash
+node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase textUtility --status skipped --force --field skipReason="superseded by tokens phase"
+```
 
 ### Component sync opt-in
 
@@ -145,7 +154,7 @@ Before printing the plan, check whether the phase needs to run at all. This prev
 | `fetch` | `state.fileKey` unchanged AND every `phases.fetch.collections.*.filePath` exists on disk AND every file's current sha256 matches `phases.fetch.collections.*.hash` |
 | `tokens` | `phases.fetch.collectionsHash` === `phases.tokens.lastFetchHash` in state |
 | `fonts` | `phases.tokens.tokenHash` === `phases.fonts.lastTokenHash` in state |
-| `textUtility` | `phases.fetch.collections["tailwind-css-font-classes"].hash` === `phases.textUtility.lastFontClassesHash` in state |
+| `textUtility`     | Always — phase is permanently disabled (superseded by tokens phase) |
 | `componentRules` | All four docs exist on disk **AND** `phases.tokens.tokenHash` === `phases.componentRules.lastTokenHash` |
 
 If the skip condition is met for the current phase:
@@ -334,7 +343,7 @@ Phases:
   fetch           ✅  <n> collections written, total <K> KiB, collectionsHash <short>
   tokens          ✅  hash <short-hash>  audit ✅ (theme CSS)
   fonts           ✅  google: <list>  local: <list>
-  textUtility     ✅  audit ✅
+  textUtility     ⏭️  skipped (superseded by tokens phase)
   baseComponents  ✅  <n> synced, <m> skipped, <k> failed
   componentRules  ✅  <n> docs written, <m> pre-existing  audit ✅ (instruction docs)
 
