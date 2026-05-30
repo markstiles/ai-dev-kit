@@ -610,18 +610,28 @@ async function updateLinkItem({ client, itemId, languageId, source, execute, cha
 async function updateImageItem({ client, itemId, languageId, source, execute, changes, note }) {
   const imageUrl = toAbsoluteForexUrl(source?.src || source?.imageSrc);
   const imageAlt = normaliseText(source?.alt || source?.imageAlt);
+  const writeLanguageId = defaultLanguageId || languageId;
   const elements = [
     buildElement(FIELD_IDS.image.url, imageUrl),
     buildElement(FIELD_IDS.image.alt, imageAlt),
     buildElement(FIELD_IDS.image.title, imageAlt),
   ];
 
-  changes.push({ type: 'update-image', itemId, languageId, note, source: { src: imageUrl, alt: imageAlt } });
+  changes.push({
+    type: 'update-image',
+    itemId,
+    languageId,
+    writeLanguageId,
+    note,
+    source: { src: imageUrl, alt: imageAlt },
+  });
   if (!execute) {
     return;
   }
 
-  await upsertVariantWithRetry(client, itemId, languageId, elements);
+  await upsertVariantWithRetry(client, itemId, writeLanguageId, elements, {
+    sourceLanguageId: writeLanguageId === defaultLanguageId ? null : defaultLanguageId || undefined,
+  });
 }
 
 async function createImageItem({ client, parentItemId, languageId, source, execute, changes, note }) {

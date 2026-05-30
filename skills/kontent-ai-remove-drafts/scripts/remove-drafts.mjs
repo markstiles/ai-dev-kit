@@ -71,6 +71,8 @@ function printUsage() {
     '  --collection <id>            Filter by collection ID (UUID)',
     '  --content-type <codename>    Filter by content type codename',
     '  --item-ids <ids>             Comma-separated list of specific item IDs',
+    '  --workflow-id <id>           Workflow ID for fast server-side filtering',
+    '  --workflow-step-id <id>      Workflow step ID for fast server-side filtering',
     '',
     'Execution options:',
     '  --execute                    Actually perform deletions (default: plan only)',
@@ -136,6 +138,12 @@ function parseArgs(argv) {
         break;
       case '--item-ids':
         options.itemIds = argv[++index]?.split(',').map(id => id.trim()).filter(Boolean);
+        break;
+      case '--workflow-id':
+        options.workflowId = argv[++index];
+        break;
+      case '--workflow-step-id':
+        options.workflowStepId = argv[++index];
         break;
       case '--output-dir':
         options.outputDir = argv[++index];
@@ -320,8 +328,33 @@ function writeJson(dirPath, fileName, data) {
   return filePath;
 }
 
+const DEFAULT_WORKFLOW_ID = '00000000-0000-0000-0000-000000000000';
+
+async function bulkGetVariants(client, refs, chunkSize = 100) {
+  const results = [];
+  const chunks = chunkArray(refs, chunkSize);
+
+  for (let index = 0; index < chunks.length; index += 1) {
+    process.stdout.write(`\r  Bulk loading filtered refs ${index + 1}/${chunks.length}...`);
+    const response = await client
+      .bulkGetItemsWithVariants()
+      .withData({ variants: chunks[index] })
+      .toPromise();
+
+    results.push(...(response.data.items || []));
+  }
+
+  if (chunks.length > 0) {
+    console.log('');
+  }
+
+  return results;
+}
+
 function getVariantStepId(variant) {
   return variant?.workflow?.stepIdentifier?.id
+    || variant?.workflow?.step_identifier?.id
+    || variant?.workflow_step?.id
     || variant?.workflow?.workflowStepIdentifier?.id
     || variant?.workflowStep?.id
     || null;
@@ -331,6 +364,18 @@ function getVariantStepName(variant, workflowStepMap) {
   return variant?.workflowStep?.name
     || workflowStepMap.get(getVariantStepId(variant))?.name
     || '';
+}
+
+function getVariantLastModified(variant) {
+  return variant?.lastModified || variant?.last_modified || null;
+}
+
+function getVariantLanguageId(variant) {
+  return variant?.language?.id || null;
+}
+
+function getEntryItemName(entry) {
+  return entry?.item?.name || 'Unknown';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -355,6 +400,12 @@ async function main() {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const startDate = parseDateInput(options.startDate, false);
   const endDate = parseDateInput(options.endDate, true);
+  const workflowFilter = options.workflowStepId
+    ? {
+        workflowId: options.workflowId || DEFAULT_WORKFLOW_ID,
+        stepId: options.workflowStepId,
+      }
+    : null;
 
   // 1. Resolve language ID
   console.log('Resolving language...');
@@ -372,6 +423,11 @@ async function main() {
   const targetCollectionId = resolveCollectionId(options.collection, systemConfig);
   if (options.collection && targetCollectionId !== options.collection) {
     console.log(`  Resolved collection '${options.collection}' to ID: ${targetCollectionId}`);
+  }
+
+  const useFastFilter = Boolean(targetCollectionId && workflowFilter && !options.itemIds);
+  if (useFastFilter) {
+    console.log(`  Using fast server-side filter with workflow ${workflowFilter.workflowId} step ${workflowFilter.stepId}`);
   }
 
   // 2. Get workflows to identify draft vs published steps
@@ -414,7 +470,7 @@ async function main() {
   let targetContentTypeId = null;
   let contentTypes = null;
 
-  if (options.contentType || targetCollectionId) {
+  if (options.contentType || (!useFastFilter && targetCollectionId)) {
     const typesResponse = await client.listContentTypes().toAllPromise();
     contentTypes = typesResponse.data.items || [];
   }
@@ -427,7 +483,7 @@ async function main() {
     targetContentTypeId = targetContentType.id;
   }
 
-  if (targetCollectionId || options.itemIds) {
+  if (!useFastFilter && (targetCollectionId || options.itemIds)) {
     console.log('Fetching scoped items...');
     const itemsResponse = await client.listContentItems().toAllPromise();
     const itemIdSet = options.itemIds ? new Set(options.itemIds) : null;
@@ -456,11 +512,78 @@ async function main() {
     }
   }
 
-  // 4. Fetch all variants of the target content type (if specified)
+  // 4. Fetch variants
+  const candidateVariants = [];
+  const itemNameMap = new Map();
+  for (const item of scopedItems || []) {
+    itemNameMap.set(item.id, item.name);
+  }
+
   console.log('Fetching variants...');
   let allVariants = [];
-  
-  if (scopedItems) {
+
+  if (useFastFilter) {
+    const filterData = {
+      filters: {
+        language: { id: targetLanguageId },
+        collections: [{ id: targetCollectionId }],
+        workflow_steps: [
+          {
+            workflow_identifier: { id: workflowFilter.workflowId },
+            step_identifiers: [{ id: workflowFilter.stepId }],
+          },
+        ],
+      },
+      order: {
+        by: 'last_modified',
+        direction: 'desc',
+      },
+    };
+
+    if (targetContentTypeId) {
+      filterData.filters.content_types = [{ id: targetContentTypeId }];
+    }
+
+    const filteredResponse = await client
+      .filterItemsWithVariants()
+      .withData(filterData)
+      .toAllPromise();
+
+    const refs = filteredResponse.data.items || [];
+    console.log(`  Found ${refs.length} filtered refs before date check`);
+
+    const bulkEntries = await bulkGetVariants(client, refs);
+    for (const entry of bulkEntries) {
+      const variant = entry.variant;
+      if (!variant) {
+        continue;
+      }
+
+      const itemId = variant.item.id;
+      const languageId = getVariantLanguageId(variant);
+      const lastModifiedValue = getVariantLastModified(variant);
+      const lastModified = lastModifiedValue ? new Date(lastModifiedValue) : null;
+
+      if (languageId !== targetLanguageId) {
+        continue;
+      }
+
+      if (!lastModified || lastModified < startDate || lastModified > endDate) {
+        continue;
+      }
+
+      itemNameMap.set(itemId, getEntryItemName(entry));
+      candidateVariants.push({
+        itemId,
+        languageId,
+        lastModified: lastModified.toISOString(),
+        workflowStepId: getVariantStepId(variant),
+        workflowStepName: getVariantStepName(variant, workflowStepMap) || 'Unknown',
+        workflowSuggestsDraft: true,
+        workflowSuggestsPublished: false,
+      });
+    }
+  } else if (scopedItems) {
     const scopedItemIds = scopedItems.map((item) => item.id);
     const scopedItemIdSet = new Set(scopedItemIds);
     const scopedTypeIds = [...new Set(scopedItems.map((item) => item.type?.id).filter(Boolean))];
@@ -505,53 +628,48 @@ async function main() {
       }
     }
   }
-  console.log(`  Total variants fetched: ${allVariants.length}`);
+  if (!useFastFilter) {
+    console.log(`  Total variants fetched: ${allVariants.length}`);
 
-  // 5. Filter to target language and identify drafts
-  console.log('Analyzing variants...');
-  const candidateVariants = [];
-  
-  for (const variant of allVariants) {
-    const itemId = variant.item.id;
-    const languageId = variant.language.id;
-    const lastModified = variant.lastModified ? new Date(variant.lastModified) : null;
-    
-    // Filter by language
-    if (languageId !== targetLanguageId) {
-      continue;
-    }
+    // 5. Filter to target language and identify drafts
+    console.log('Analyzing variants...');
+    for (const variant of allVariants) {
+      const itemId = variant.item.id;
+      const languageId = variant.language.id;
+      const lastModified = variant.lastModified ? new Date(variant.lastModified) : null;
 
-    // Filter by last modified range
-    if (!lastModified || lastModified < startDate || lastModified > endDate) {
-      continue;
+      if (languageId !== targetLanguageId) {
+        continue;
+      }
+
+      if (!lastModified || lastModified < startDate || lastModified > endDate) {
+        continue;
+      }
+
+      if (collectionItemIds && !collectionItemIds.has(itemId)) {
+        continue;
+      }
+
+      if (options.itemIds && !options.itemIds.includes(itemId)) {
+        continue;
+      }
+
+      const workflowStepId = getVariantStepId(variant);
+      const workflowStepName = getVariantStepName(variant, workflowStepMap);
+      const normalizedWorkflowStepName = workflowStepName.toLowerCase();
+      const isPublished = publishedStepIds.has(workflowStepId) || normalizedWorkflowStepName.includes('published');
+      const isDraft = draftStepIds.has(workflowStepId) || normalizedWorkflowStepName.includes('draft');
+
+      candidateVariants.push({
+        itemId,
+        languageId,
+        lastModified: lastModified.toISOString(),
+        workflowStepId,
+        workflowStepName: workflowStepName || 'Unknown',
+        workflowSuggestsDraft: isDraft,
+        workflowSuggestsPublished: isPublished,
+      });
     }
-    
-    // Filter by collection if specified
-    if (collectionItemIds && !collectionItemIds.has(itemId)) {
-      continue;
-    }
-    
-    // Filter by specific item IDs if provided
-    if (options.itemIds && !options.itemIds.includes(itemId)) {
-      continue;
-    }
-    
-    // Check workflow step - is it a draft (not published)?
-    const workflowStepId = getVariantStepId(variant);
-    const workflowStepName = getVariantStepName(variant, workflowStepMap);
-    const normalizedWorkflowStepName = workflowStepName.toLowerCase();
-    const isPublished = publishedStepIds.has(workflowStepId) || normalizedWorkflowStepName.includes('published');
-    const isDraft = draftStepIds.has(workflowStepId) || normalizedWorkflowStepName.includes('draft');
-    
-    candidateVariants.push({
-      itemId,
-      languageId,
-      lastModified: lastModified.toISOString(),
-      workflowStepId,
-      workflowStepName: workflowStepName || 'Unknown',
-      workflowSuggestsDraft: isDraft,
-      workflowSuggestsPublished: isPublished,
-    });
   }
   
   console.log(`  Found ${candidateVariants.length} recent locale variants to inspect`);
@@ -566,11 +684,6 @@ async function main() {
   const operations = [];
   let draftOnlyCount = 0;
   let hasPublishedCount = 0;
-  
-  const itemNameMap = new Map();
-  for (const item of scopedItems || []) {
-    itemNameMap.set(item.id, item.name);
-  }
 
   for (let i = 0; i < candidateVariants.length; i++) {
     const variant = candidateVariants[i];
@@ -601,19 +714,6 @@ async function main() {
       hasPublishedVersion = true;
     } catch {
       hasPublishedVersion = false;
-    }
-
-    const publishedStepId = getVariantStepId(publishedVariant);
-    const publishedLastModified = publishedVariant?.lastModified || null;
-    const currentLooksPublished = variant.workflowSuggestsPublished && !variant.workflowSuggestsDraft;
-    const currentMatchesPublished = hasPublishedVersion
-      && publishedStepId === variant.workflowStepId
-      && publishedLastModified === variant.lastModified;
-
-    const shouldRemoveDraft = !currentLooksPublished && (!currentMatchesPublished || !hasPublishedVersion || variant.workflowSuggestsDraft);
-
-    if (!shouldRemoveDraft) {
-      continue;
     }
 
     if (hasPublishedVersion) {
@@ -649,9 +749,11 @@ async function main() {
       itemIds: options.itemIds || null,
     },
     statistics: {
+      matchedDraftCandidates: candidateVariants.length,
       totalDraftVariants: operations.length,
       draftOnlyItems: draftOnlyCount,
       itemsWithPublishedFallback: hasPublishedCount,
+      suppressedCandidates: candidateVariants.length - operations.length,
     },
     operations,
   };
@@ -668,9 +770,11 @@ async function main() {
   writeJson(outputDir, `draft-removal-summary-${timestamp}.json`, summary);
 
   console.log('\n--- Summary ---');
+  console.log(`Matched draft candidates: ${plan.statistics.matchedDraftCandidates}`);
   console.log(`Total draft variants: ${plan.statistics.totalDraftVariants}`);
   console.log(`  Draft-only locale variants (locale variant removed): ${plan.statistics.draftOnlyItems}`);
   console.log(`  Locale variants with published fallback (draft removed): ${plan.statistics.itemsWithPublishedFallback}`);
+  console.log(`  Suppressed candidates: ${plan.statistics.suppressedCandidates}`);
 
   // 8. Execute if requested
   if (options.execute) {

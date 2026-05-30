@@ -832,6 +832,32 @@ function extractRichTextBlocks($, containerSelector) {
   return blocks.filter((block) => block.text);
 }
 
+function extractPreferredRichTextBlocks($, selectors) {
+  const selectorList = Array.isArray(selectors) ? selectors : [selectors];
+
+  for (const selectorEntry of selectorList) {
+    const selector = typeof selectorEntry === 'string' ? selectorEntry : selectorEntry?.selector;
+    if (!selector) {
+      continue;
+    }
+
+    let blocks = extractRichTextBlocks($, selector);
+    const includesText = normaliseText(
+      typeof selectorEntry === 'string' ? '' : selectorEntry?.includesText || ''
+    ).toLowerCase();
+
+    if (includesText) {
+      blocks = blocks.filter((block) => block.text.toLowerCase().includes(includesText));
+    }
+
+    if (blocks.length > 0) {
+      return blocks;
+    }
+  }
+
+  return [];
+}
+
 function combineRichTextBlocks(blocks) {
   const sourceBlocks = Array.isArray(blocks) ? blocks.filter((block) => block?.text) : [];
   if (sourceBlocks.length === 0) {
@@ -1323,6 +1349,33 @@ function getRuleItemSelector(rule, fallback) {
   return rule?.propertySelectors?.itemSelector || fallback;
 }
 
+function createFooterDisclaimerGroup(result, targetItemId) {
+  const source = result.htmlItems[0] || null;
+  const target = result.targetItems[0] || null;
+
+  return {
+    groupName: 'footer-footer-disclaimer-global-footer-text',
+    targetItemId,
+    groupNameDisplay: 'footer',
+    sectionName: 'Footer disclaimer - Global footer text',
+    operations: [
+      {
+        action: source && target ? 'update-existing-slot' : 'review-direct-value',
+        field: 'Footer disclaimer - Global footer text',
+        slot: 1,
+        section: 'Footer disclaimer - Global footer text',
+        source,
+        target,
+        htmlValue: source?.text || '',
+        targetValue: target?.text || '',
+        note: source
+          ? 'Footer disclaimer text extracted from the targeted footer disclaimer rich-text block.'
+          : 'No footer disclaimer text matched the configured selector in the source HTML.',
+      },
+    ],
+  };
+}
+
 function buildImportPlan({ mapping, localeCode, cmsLocaleCode, sample, headResults, headerResults, footerResults }) {
   const groups = [];
 
@@ -1374,6 +1427,11 @@ function buildImportPlan({ mapping, localeCode, cmsLocaleCode, sample, headResul
   }
 
   for (const result of footerResults.ordered) {
+    if (result.label === 'Footer rich text support blocks') {
+      groups.push(createFooterDisclaimerGroup(result, mapping.targets.footer.itemId));
+      continue;
+    }
+
     groups.push({
       groupName: `footer-${result.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
       targetItemId: mapping.targets.footer.itemId,
@@ -1712,9 +1770,9 @@ function buildFooterSelectorDefinitions() {
       key: 'footer_support_texts',
       name: 'Footer disclaimer - Global footer text',
       selectors: [
-        '#landing-footer-content .rich-text .component-content',
-        '#footer .rich-text .component-content',
-        '#footer .component.rich-text .component-content',
+        '#landing-footer-content .component.link-list.horizontal + .component.divider + .component.rich-text.spacing-m-t-25.spacing-m-b-25 > .component-content',
+        '#footer .component.link-list.horizontal + .component.divider + .component.rich-text.spacing-m-t-25.spacing-m-b-25 > .component-content',
+        '#footer .component.divider + .component.rich-text.spacing-m-t-25.spacing-m-b-25 > .component-content',
       ],
     },
     {
@@ -1875,6 +1933,7 @@ function buildFooterSelectorConfig({ context, localeCode, fallbackAudit }) {
   const sections = Array.isArray(localeAudit?.sections) ? localeAudit.sections : [];
   const byKey = new Map(sections.map((section) => [section.key, section]));
   const localeIsJp = String(localeCode || '').toLowerCase() === 'jp';
+  const localeIsCn = String(localeCode || '').toLowerCase() === 'cn';
 
   const selectors = {
     navLogin: pickBestSelector(byKey.get('footer_nav_login')),
@@ -1882,8 +1941,40 @@ function buildFooterSelectorConfig({ context, localeCode, fallbackAudit }) {
     navColumns: '#landing-footer-content .component.link-list.vertical, #landing-footer-content .link-list.vertical, #footer .component.link-list.vertical, #footer .link-list.vertical, .component.link-list.vertical',
     iconGroups: '#landing-footer-content .icon-link-list, #footer .icon-link-list, #footer .component.icon-link-list, .component.icon-link-list',
     supportTexts: localeIsJp
-      ? '#footer .component:nth-child(3) > .component-content > .row > .rich-text, #footer .component:nth-child(4) > .component-content > .row > .rich-text, #landing-footer-content .rich-text .component-content, #footer .rich-text .component-content, .component.rich-text .component-content'
-      : '#landing-footer-content .rich-text .component-content, #footer .rich-text .component-content, .component.rich-text .component-content',
+      ? [
+          {
+            selector: '#footer .component.rich-text.py-sm > .component-content',
+            includesText: '金融商品取引法に基づく表示',
+          },
+          {
+            selector: '#footer .component.rich-text.py-sm > .component-content',
+            includesText: '【概要】',
+          },
+          '#landing-footer-content .component.link-list.horizontal + .component.divider + .component.rich-text.spacing-m-t-25.spacing-m-b-25 > .component-content',
+          '#footer .component.link-list.horizontal + .component.divider + .component.rich-text.spacing-m-t-25.spacing-m-b-25 > .component-content',
+          '#footer .component.divider + .component.rich-text.spacing-m-t-25.spacing-m-b-25 > .component-content',
+        ]
+      : localeIsCn
+        ? [
+            {
+              selector: '#footer .component.rich-text.py-sm > .component-content',
+              includesText: '我们提供的服务包括场外交易产品',
+            },
+            {
+              selector: '#footer .component.rich-text.py-sm > .component-content',
+              includesText: 'Please note that foreign exchange and other leveraged trading involves',
+            },
+            '#footer .component.link-list.horizontal + .component.divider + .component.rich-text.py-sm > .component-content',
+            '#footer .component.divider + .component.rich-text.py-sm > .component-content',
+            '#landing-footer-content .component.link-list.horizontal + .component.divider + .component.rich-text.spacing-m-t-25.spacing-m-b-25 > .component-content',
+            '#footer .component.link-list.horizontal + .component.divider + .component.rich-text.spacing-m-t-25.spacing-m-b-25 > .component-content',
+            '#footer .component.divider + .component.rich-text.spacing-m-t-25.spacing-m-b-25 > .component-content',
+          ]
+      : [
+          '#landing-footer-content .component.link-list.horizontal + .component.divider + .component.rich-text.spacing-m-t-25.spacing-m-b-25 > .component-content',
+          '#footer .component.link-list.horizontal + .component.divider + .component.rich-text.spacing-m-t-25.spacing-m-b-25 > .component-content',
+          '#footer .component.divider + .component.rich-text.spacing-m-t-25.spacing-m-b-25 > .component-content',
+        ],
     legalLinks: '#footer .horizontal .link-list-wrapper a, #landing-footer-content .horizontal .link-list-wrapper a, .horizontal .link-list-wrapper a',
     utilityLinks: '#footer .order-lg-last .link-list-wrapper a, #landing-footer-content .order-lg-last .link-list-wrapper a, .order-lg-last .link-list-wrapper a',
     contactHelpText: '#footer .component.rich-text .component-content p, #landing-footer-content .component.rich-text .component-content p, .component.rich-text .component-content p',
@@ -2194,7 +2285,9 @@ export async function collectGlobalElementsAnalysis(options = {}) {
     ),
     orderedComparison(
       'Footer rich text support blocks',
-      combineRichTextBlocks(extractRichTextBlocks($footer, footerSelectorConfig.selectors.supportTexts)),
+      combineRichTextBlocks(
+        extractPreferredRichTextBlocks($footer, footerSelectorConfig.selectors.supportTexts)
+      ),
       footerTarget.orderedGroups.filter((item) => item.description),
       (item) => item.text,
       (item) => `${item.name}${item.description ? ` / ${item.description}` : ''}`

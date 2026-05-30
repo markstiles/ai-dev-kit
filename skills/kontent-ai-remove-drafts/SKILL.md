@@ -39,20 +39,22 @@ It handles two scenarios:
 ```bash
 node "$HOME/.copilot/skills/kontent-ai-remove-drafts/scripts/remove-drafts.mjs" \
   --site-root .solution/migrations/forex-com \
-  --collection forex_master \
+  --collection forexMaster \
   --locale en-us \
   --start-date 2026-05-29 \
-  --end-date 2026-05-30
+  --end-date 2026-05-30 \
+  --workflow-step-id eee6db3b-545a-4785-8e86-e3772c8756f9
 ```
 
 ### List drafts for a specific content type
 ```bash
 node "$HOME/.copilot/skills/kontent-ai-remove-drafts/scripts/remove-drafts.mjs" \
   --site-root .solution/migrations/forex-com \
-  --collection forex_master \
+  --collection forexMaster \
   --locale en-us \
   --start-date 2026-05-29 \
   --end-date 2026-05-30 \
+  --workflow-step-id eee6db3b-545a-4785-8e86-e3772c8756f9 \
   --content-type page_node
 ```
 
@@ -60,10 +62,11 @@ node "$HOME/.copilot/skills/kontent-ai-remove-drafts/scripts/remove-drafts.mjs" 
 ```bash
 node "$HOME/.copilot/skills/kontent-ai-remove-drafts/scripts/remove-drafts.mjs" \
   --site-root .solution/migrations/forex-com \
-  --collection forex_master \
+  --collection forexMaster \
   --locale en-us \
   --start-date 2026-05-29 \
   --end-date 2026-05-30 \
+  --workflow-step-id eee6db3b-545a-4785-8e86-e3772c8756f9 \
   --execute \
   --allow-delete
 ```
@@ -89,6 +92,8 @@ node "$HOME/.copilot/skills/kontent-ai-remove-drafts/scripts/remove-drafts.mjs" 
 | `--locale` | Required locale codename to target | `en`, `en-us`, `ie` |
 | `--start-date` | Required inclusive start of the variant `lastModified` range. Accepts `YYYY-MM-DD` or ISO datetime. | `2026-05-29` |
 | `--end-date` | Required inclusive end of the variant `lastModified` range. Accepts `YYYY-MM-DD` or ISO datetime. | `2026-05-30` |
+| `--workflow-id` | Workflow ID used with workflow-step filtering. Defaults to the all-zero workflow when omitted. | `00000000-0000-0000-0000-000000000000` |
+| `--workflow-step-id` | Required when you want the fast server-side draft-step filter. Strongly recommended for fresh draft scans. | `eee6db3b-545a-4785-8e86-e3772c8756f9` |
 | `--content-type` | Content type codename to filter by | `page_node` |
 | `--item-ids` | Comma-separated list of specific item IDs | `uuid1,uuid2` |
 | `--output-dir` | Directory for output artifacts | `./draft-cleanup` |
@@ -116,9 +121,11 @@ The skill writes to the output directory:
     "contentType": null
   },
   "statistics": {
+    "matchedDraftCandidates": 150,
     "totalDraftVariants": 150,
     "draftOnlyItems": 45,
-    "itemsWithPublishedFallback": 105
+    "itemsWithPublishedFallback": 105,
+    "suppressedCandidates": 0
   },
   "operations": [
     {
@@ -162,3 +169,5 @@ The skill uses these Kontent.ai Management API operations:
 3. Date-only values are interpreted in UTC. `--start-date` uses the start of the day and `--end-date` uses the end of the day.
 4. The script still accepts `--language` as a backwards-compatible alias for `--locale`.
 5. When `kontent-ai-system.json` is present, locale IDs and known collection aliases are resolved from that file before falling back to live API lookups.
+6. When `--workflow-step-id` is provided, the script uses the faster server-side `filterItemsWithVariants` path and then bulk-loads only the matched variants for fresh, uncached scans.
+7. In fast-path mode, `matchedDraftCandidates` is the raw count returned by the server-side draft-step query. `totalDraftVariants` is the planned removal count and should match it unless future logic intentionally introduces a suppression rule.
