@@ -1,7 +1,7 @@
 import './load-env.mjs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
-import { dirname, join, resolve } from 'path';
+import { dirname, join, posix, resolve } from 'path';
 
 const ENVIRONMENT_ID = process.env.KONTENT_ENVIRONMENT_ID;
 const API_KEY = process.env.KONTENT_API_KEY;
@@ -930,14 +930,38 @@ function slugToLabel(value) {
     .join(' ');
 }
 
+function getLocalePathSegments(localeCode) {
+  return String(localeCode || '')
+    .split('/')
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+}
+
+export function buildLocaleRelativePath(localeCode, ...parts) {
+  return posix.join('locales', ...getLocalePathSegments(localeCode), ...parts);
+}
+
+function getLocaleLookupCandidates(localeCode) {
+  const segments = getLocalePathSegments(localeCode);
+  const normalizedLocaleCode = segments.join('/');
+  const baseLocaleCode = segments[0] || normalizedLocaleCode;
+
+  return Array.from(new Set([normalizedLocaleCode, baseLocaleCode].filter(Boolean)));
+}
+
 function resolveLocaleInfo(context, siteLocaleCode) {
   const localeCode = String(siteLocaleCode || '').trim();
   const systemConfig = context.system?.system || {};
   const siteLocaleMap = systemConfig.siteLocaleMap || {};
   const languages = systemConfig.languages || {};
-  const mapped = siteLocaleMap[localeCode] || null;
+  const localeCandidates = getLocaleLookupCandidates(localeCode);
+  const mapped = localeCandidates.map((candidate) => siteLocaleMap[candidate]).find(Boolean) || null;
   const kontentLocaleCode = mapped?.kontentLocaleCode || localeCode;
-  const languageId = mapped?.languageId || languages[kontentLocaleCode] || languages[localeCode] || null;
+  const languageId =
+    mapped?.languageId ||
+    languages[kontentLocaleCode] ||
+    localeCandidates.map((candidate) => languages[candidate]).find(Boolean) ||
+    null;
 
   return {
     siteLocaleCode: localeCode,
@@ -972,7 +996,11 @@ function resolveSampleConfig(context, options = {}) {
   const mappedSample = context.mapping.samplePages?.[localeCode] || {};
   const fallbackSample = context.mapping.samplePage || {};
   const detectedSample = resolveAuditHtmlFile(context, localeCode);
-  const htmlRelativePath = options.html || mappedSample.htmlFile || detectedSample?.htmlFile || `locales/${localeCode}/html/about-us.html`;
+  const htmlRelativePath =
+    options.html ||
+    mappedSample.htmlFile ||
+    detectedSample?.htmlFile ||
+    buildLocaleRelativePath(localeCode, 'html', 'about-us.html');
   const pageNodeId = options.pageNodeId || mappedSample.pageNodeId || fallbackSample.pageNodeId;
 
   return {
@@ -1707,10 +1735,11 @@ function buildHeaderFieldAwareGroups({ mapping, $, headerTarget, localeCode }) {
 }
 
 function resolveAuditHtmlFile(context, localeCode) {
+  const localeFileName = getLocalePathSegments(localeCode).slice(-1)[0] || String(localeCode || '').trim();
   const candidates = [
-    `locales/${localeCode}/html/index.html`,
-    `locales/${localeCode}/html/${localeCode}.html`,
-    `locales/${localeCode}/html/about-us.html`,
+    buildLocaleRelativePath(localeCode, 'html', 'index.html'),
+    buildLocaleRelativePath(localeCode, 'html', `${localeFileName}.html`),
+    buildLocaleRelativePath(localeCode, 'html', 'about-us.html'),
   ];
 
   for (const relativePath of candidates) {
@@ -2036,7 +2065,7 @@ export async function downloadAuditHomepages(options = {}) {
 
     let downloaded = false;
     let lastError = null;
-    const outputPath = join(context.siteRoot, 'locales', ...String(localeCode).split('/'), 'html', 'index.html');
+    const outputPath = join(context.siteRoot, buildLocaleRelativePath(localeCode, 'html', 'index.html'));
 
     for (const url of candidateUrls) {
       try {
@@ -2326,7 +2355,10 @@ export async function collectGlobalElementsAnalysis(options = {}) {
 
 export async function runGlobalElementsAlignment(options = {}) {
   const analysis = await collectGlobalElementsAnalysis(options);
-  const outDir = join(analysis.context.siteRoot, 'locales', analysis.localeCode, 'import-tests');
+  const outDir = join(
+    analysis.context.siteRoot,
+    buildLocaleRelativePath(analysis.localeCode, 'import-tests')
+  );
   const outFile = join(outDir, analysis.config.reportFileName);
 
   if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
@@ -2347,7 +2379,10 @@ export async function runGlobalElementsAlignment(options = {}) {
 
 export async function generateGlobalElementsImportPlan(options = {}) {
   const analysis = await collectGlobalElementsAnalysis(options);
-  const outDir = join(analysis.context.siteRoot, 'locales', analysis.localeCode, 'import-tests');
+  const outDir = join(
+    analysis.context.siteRoot,
+    buildLocaleRelativePath(analysis.localeCode, 'import-tests')
+  );
   const outFile = join(outDir, analysis.config.planFileName);
 
   if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
@@ -2369,7 +2404,7 @@ export async function generateGlobalElementsImportPlan(options = {}) {
 export function getAvailableDiscoveryLocales(options = {}) {
   const context = loadSiteContext(options);
   return getConfiguredSiteLocaleCodes(context)
-    .filter((localeCode) => existsSync(join(context.siteRoot, 'locales', localeCode, 'html', 'about-us.html')))
+    .filter((localeCode) => existsSync(join(context.siteRoot, buildLocaleRelativePath(localeCode, 'html', 'about-us.html'))))
     .sort();
 }
 

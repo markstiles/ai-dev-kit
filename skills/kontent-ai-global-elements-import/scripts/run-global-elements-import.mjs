@@ -3,6 +3,7 @@
 import { createHash } from 'crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
+import { buildLocaleRelativePath } from './global-elements-core.mjs';
 import { createKontentImportClient } from '../../kontent-ai-import/scripts/import-kontent-client.mjs';
 
 const FIELD_IDS = {
@@ -2083,7 +2084,10 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   const siteRoot = resolve(ensureArg(args['site-root'], 'site-root'));
   const localeCode = ensureArg(args.locale, 'locale');
-  const planPath = resolve(args['plan-file'] || join(siteRoot, 'locales', localeCode, 'import-tests', 'global-elements-about-us-plan.json'));
+  const planPath = resolve(
+    args['plan-file'] ||
+      join(siteRoot, buildLocaleRelativePath(localeCode, 'import-tests', 'global-elements-about-us-plan.json'))
+  );
   const execute = Boolean(args.execute);
   const scope = normaliseScope(args.scope);
   setKnownLocalePrefixes(loadSiteManifest(siteRoot));
