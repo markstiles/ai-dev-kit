@@ -1170,6 +1170,8 @@ async function createRuntime(context, config) {
     const nestedRefs = asArray(getElementValue(variant, FIELD_IDS.allPurpose.nested));
     const topLevelLinkRefs = asArray(getElementValue(variant, FIELD_IDS.allPurpose.link));
     const topLevelImageRefs = asArray(getElementValue(variant, FIELD_IDS.allPurpose.images));
+    const topLevelTextsPlainRefs = asArray(getElementValue(variant, FIELD_IDS.allPurpose.textsPlain));
+    const disclaimerRefs = asArray(getElementValue(variant, FIELD_IDS.allPurpose.disclaimers));
 
     const nested = [];
     for (const ref of nestedRefs) nested.push(await decodeReference(ref.id));
@@ -1180,12 +1182,20 @@ async function createRuntime(context, config) {
     const topLevelImages = [];
     for (const ref of topLevelImageRefs) topLevelImages.push(await decodeReference(ref.id));
 
+    const topLevelTextsPlain = [];
+    for (const ref of topLevelTextsPlainRefs) topLevelTextsPlain.push(await decodeReference(ref.id));
+
+    const disclaimerItems = [];
+    for (const ref of disclaimerRefs) disclaimerItems.push(await decodeReference(ref.id));
+
     return {
       id: itemId,
       itemName: item.name,
       nested: nested.filter(Boolean),
       topLevelLinks: topLevelLinks.filter(Boolean),
       topLevelImages: topLevelImages.filter(Boolean),
+      topLevelTextsPlain: topLevelTextsPlain.filter(Boolean),
+      disclaimerItems: disclaimerItems.filter(Boolean),
     };
   }
 
@@ -1216,6 +1226,8 @@ function classifyFooterTarget(footerTarget) {
     topLevelCtas: footerTarget.topLevelLinks,
     orderedGroups: footerTarget.nested.filter((item) => item.type === 'Link Group'),
     logoImages: footerTarget.topLevelImages,
+    supportingTexts: asArray(footerTarget.topLevelTextsPlain),
+    disclaimerItems: asArray(footerTarget.disclaimerItems),
   };
 }
 
@@ -1404,6 +1416,30 @@ function createFooterDisclaimerGroup(result, targetItemId) {
   };
 }
 
+function createFooterTextPlainGroup({ groupName, sectionName, source, targetItemId, target }) {
+  return {
+    groupName,
+    targetItemId,
+    groupNameDisplay: 'footer',
+    sectionName,
+    operations: [
+      {
+        action: source?.text && target ? 'update-existing-slot' : 'review-direct-value',
+        field: sectionName,
+        slot: 1,
+        section: sectionName,
+        source,
+        target,
+        htmlValue: source?.text || '',
+        targetValue: target?.text || '',
+        note: source?.text
+          ? `${sectionName} extracted from the source footer HTML.`
+          : `No ${sectionName} text was found in the source footer HTML.`,
+      },
+    ],
+  };
+}
+
 function buildImportPlan({ mapping, localeCode, cmsLocaleCode, sample, headResults, headerResults, footerResults }) {
   const groups = [];
 
@@ -1466,6 +1502,30 @@ function buildImportPlan({ mapping, localeCode, cmsLocaleCode, sample, headResul
       ...createOperationGroup('footer', result.label, result),
     });
   }
+
+  const footerSupportingTexts = asArray(footerResults.targets?.supportingTexts);
+  const footerBarTarget = footerSupportingTexts.find((item) => /footer bar/i.test(item?.name || '')) || null;
+  const copyrightTarget = footerSupportingTexts.find((item) => /copyright text/i.test(item?.name || '')) || null;
+
+  groups.push(
+    createFooterTextPlainGroup({
+      groupName: 'footer-footer-bar-its-your-world-trade-it',
+      sectionName: "Footer bar - It's your world. Trade it.",
+      source: footerResults.sources?.footerBarText || null,
+      targetItemId: mapping.targets.footer.itemId,
+      target: footerBarTarget,
+    })
+  );
+
+  groups.push(
+    createFooterTextPlainGroup({
+      groupName: 'footer-copyright-text-forex-com-2026',
+      sectionName: 'Copyright text - © FOREX.COM 2026',
+      source: footerResults.sources?.copyrightText || null,
+      targetItemId: mapping.targets.footer.itemId,
+      target: copyrightTarget,
+    })
+  );
 
   return {
     version: '1.0',
@@ -2317,9 +2377,9 @@ export async function collectGlobalElementsAnalysis(options = {}) {
       combineRichTextBlocks(
         extractPreferredRichTextBlocks($footer, footerSelectorConfig.selectors.supportTexts)
       ),
-      footerTarget.orderedGroups.filter((item) => item.description),
+      footerTarget.disclaimerItems,
       (item) => item.text,
-      (item) => `${item.name}${item.description ? ` / ${item.description}` : ''}`
+      (item) => `${item.name}${item.text ? ` / ${item.text}` : ''}`
     ),
     orderedComparison(
       'Footer sub 6 - Horizontal - Legal',
@@ -2337,6 +2397,15 @@ export async function collectGlobalElementsAnalysis(options = {}) {
     ),
   ];
 
+  const footerBarText = extractFirstText(
+    $footer,
+    '#footer .container-dark-background .component.rich-text p.custom, #footer .container-dark-background .component.rich-text div[style*="font-size: 24px"]'
+  );
+  const copyrightText = extractFirstText(
+    $footer,
+    '.component.link-list.horizontal + .component.divider + .component.rich-text + .row.component.column-splitter .component.rich-text p'
+  );
+
   return {
     context,
     config,
@@ -2349,7 +2418,18 @@ export async function collectGlobalElementsAnalysis(options = {}) {
       ordered: headerOrdered,
       fieldAware: buildHeaderFieldAwareGroups({ mapping: context.mapping, $, headerTarget, localeCode: config.localeCode }),
     },
-    footerResults: { ordered: footerOrdered, selectorAudit: footerSelectorAudit },
+    footerResults: {
+      ordered: footerOrdered,
+      selectorAudit: footerSelectorAudit,
+      targets: {
+        supportingTexts: footerTarget.supportingTexts,
+        disclaimerItems: footerTarget.disclaimerItems,
+      },
+      sources: {
+        footerBarText: footerBarText ? { text: footerBarText } : null,
+        copyrightText: copyrightText ? { text: copyrightText } : null,
+      },
+    },
   };
 }
 

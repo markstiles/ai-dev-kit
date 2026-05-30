@@ -460,6 +460,18 @@ function getElementValueWithFallback(primaryMap, fallbackMap, elementId) {
   return normaliseText(getElementRawValue(fallbackMap, elementId));
 }
 
+async function getVariantElementMaps(client, itemId, languageId, fallbackLanguageId = defaultLanguageId) {
+  const variantResult = await client.getLanguageVariant(itemId, languageId);
+  const fallbackResult = (!variantResult.exists && fallbackLanguageId && fallbackLanguageId !== languageId)
+    ? await client.getLanguageVariant(itemId, fallbackLanguageId)
+    : null;
+
+  return {
+    elementMap: variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {}),
+    fallbackElementMap: fallbackResult?.elementMap || {},
+  };
+}
+
 function toReferenceArray(value) {
   if (Array.isArray(value)) {
     return value;
@@ -584,6 +596,17 @@ async function updateTextItem({ client, itemId, languageId, source, target, exec
   const textValue = target?.type === 'Text - rich'
     ? buildRichTextHtml(source)
     : normaliseText(source?.text || source?.htmlValue || source?.value);
+
+  const { elementMap, fallbackElementMap } = await getVariantElementMaps(client, itemId, languageId);
+  const currentText = getElementRawValue(elementMap, fieldId) ?? getElementRawValue(fallbackElementMap, fieldId) ?? '';
+  const hasChanges = target?.type === 'Text - rich'
+    ? String(currentText || '').trim() !== String(textValue || '').trim()
+    : normaliseText(currentText) !== normaliseText(textValue);
+
+  if (!hasChanges) {
+    return;
+  }
+
   changes.push({ type: 'update-text', itemId, languageId, note, source: { text: textValue }, targetType: target?.type || null });
   if (!execute) {
     return;
@@ -593,12 +616,30 @@ async function updateTextItem({ client, itemId, languageId, source, target, exec
 }
 
 async function updateLinkItem({ client, itemId, languageId, source, execute, changes, note, sourceLanguageId }) {
+  const label = normaliseText(source?.label);
+  const href = toAbsoluteForexUrl(source?.href);
+  const gtmName = normaliseText(source?.gtmName);
+  const gtmContext = normaliseText(source?.gtmContext);
   const elements = [
-    buildElement(FIELD_IDS.link.label, normaliseText(source?.label)),
-    buildElement(FIELD_IDS.link.urlExternal, toAbsoluteForexUrl(source?.href)),
-    buildElement(FIELD_IDS.link.gtmName, normaliseText(source?.gtmName)),
-    buildElement(FIELD_IDS.link.gtmContext, normaliseText(source?.gtmContext)),
+    buildElement(FIELD_IDS.link.label, label),
+    buildElement(FIELD_IDS.link.urlExternal, href),
+    buildElement(FIELD_IDS.link.gtmName, gtmName),
+    buildElement(FIELD_IDS.link.gtmContext, gtmContext),
   ];
+
+  const { elementMap, fallbackElementMap } = await getVariantElementMaps(client, itemId, languageId);
+  const currentLabel = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.link.label);
+  const currentHref = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.link.urlExternal);
+  const currentGtmName = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.link.gtmName);
+  const currentGtmContext = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.link.gtmContext);
+  const hasChanges = currentLabel !== label
+    || normaliseUrl(currentHref) !== normaliseUrl(href)
+    || currentGtmName !== gtmName
+    || currentGtmContext !== gtmContext;
+
+  if (!hasChanges) {
+    return;
+  }
 
   changes.push({ type: 'update-link', itemId, languageId, note, source });
   if (!execute) {
@@ -617,6 +658,18 @@ async function updateImageItem({ client, itemId, languageId, source, execute, ch
     buildElement(FIELD_IDS.image.alt, imageAlt),
     buildElement(FIELD_IDS.image.title, imageAlt),
   ];
+
+  const { elementMap, fallbackElementMap } = await getVariantElementMaps(client, itemId, writeLanguageId, null);
+  const currentImageUrl = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.image.url);
+  const currentImageAlt = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.image.alt);
+  const currentImageTitle = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.image.title);
+  const hasChanges = normaliseUrl(currentImageUrl) !== normaliseUrl(imageUrl)
+    || currentImageAlt !== imageAlt
+    || currentImageTitle !== imageAlt;
+
+  if (!hasChanges) {
+    return;
+  }
 
   changes.push({
     type: 'update-image',
@@ -638,6 +691,21 @@ async function updateImageItem({ client, itemId, languageId, source, execute, ch
 async function createImageItem({ client, parentItemId, languageId, source, execute, changes, note }) {
   const imageUrl = toAbsoluteForexUrl(source?.src || source?.imageSrc);
   const imageAlt = normaliseText(source?.alt || source?.imageAlt);
+  const parentItem = await client.getContentItem(parentItemId);
+  const itemLabel = imageAlt || extractLastPathSegment(imageUrl) || 'image';
+  const itemCodename = buildScopedCodename('image', `${parentItem?.name || 'group'}_${note}_${itemLabel}`);
+  const existingItem = await client.findItemByCodename(itemCodename);
+
+  if (!execute && existingItem?.type?.id === TYPE_IDS.image) {
+    return {
+      id: existingItem.id,
+      type: 'Image',
+      title: imageAlt,
+      alt: imageAlt,
+      src: imageUrl,
+    };
+  }
+
   changes.push({ type: 'create-image-item', parentItemId, languageId, note, source: { src: imageUrl, alt: imageAlt } });
 
   if (!execute) {
@@ -650,10 +718,6 @@ async function createImageItem({ client, parentItemId, languageId, source, execu
     };
   }
 
-  const parentItem = await client.getContentItem(parentItemId);
-  const itemLabel = imageAlt || extractLastPathSegment(imageUrl) || 'image';
-  const itemCodename = buildScopedCodename('image', `${parentItem?.name || 'group'}_${note}_${itemLabel}`);
-  const existingItem = await client.findItemByCodename(itemCodename);
   const created = existingItem?.type?.id === TYPE_IDS.image
     ? existingItem
     : await client.createItem({
@@ -1046,7 +1110,7 @@ async function ensureGroupTargets({ client, itemId, languageId, sourceItems, tar
 
 async function updateMegamenuTemplateGroup({ client, itemId, languageId, source, target, execute, changes, blocked, note }) {
   const title = normaliseText(source?.title);
-  if (title) {
+  if (title && normaliseText(target?.title) !== title) {
     changes.push({ type: 'update-link-group', itemId, languageId, note, title });
     if (execute) {
       await upsertVariantWithRetry(client, itemId, languageId, [buildElement(FIELD_IDS.linkGroup.title, title)]);
@@ -1211,7 +1275,7 @@ async function updateLinkGroup({ client, itemId, languageId, source, target, exe
   }
 
   const title = Object.prototype.hasOwnProperty.call(source || {}, 'title') ? normaliseText(source?.title) : null;
-  if (title !== null) {
+  if (title !== null && normaliseText(resolvedTarget?.title) !== title) {
     changes.push({ type: 'update-link-group', itemId, languageId, note, title });
     if (execute) {
       await upsertVariantWithRetry(client, itemId, languageId, [buildElement(FIELD_IDS.linkGroup.title, title)]);
