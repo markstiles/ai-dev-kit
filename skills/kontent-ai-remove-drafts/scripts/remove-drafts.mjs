@@ -10,7 +10,7 @@
  * Uses the @kontent-ai/management-sdk for proper API handling.
  */
 
-import { existsSync, mkdirSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
 import { dirname, join, resolve } from 'path';
 
@@ -228,6 +228,68 @@ function loadCredentials(siteRoot) {
   return { environmentId, apiKey };
 }
 
+function loadSystemConfig(siteRoot) {
+  const systemPath = join(siteRoot, 'kontent-ai-system.json');
+  if (!existsSync(systemPath)) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(readFileSync(systemPath, 'utf8'));
+  } catch (error) {
+    throw new Error(`Failed to parse ${systemPath}: ${error.message}`);
+  }
+}
+
+function normalizeKey(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function resolveCollectionId(collectionOption, systemConfig) {
+  if (!collectionOption) {
+    return null;
+  }
+
+  if (isUuid(collectionOption)) {
+    return collectionOption;
+  }
+
+  const collections = systemConfig?.collections || {};
+  const normalizedTarget = normalizeKey(collectionOption);
+
+  for (const [key, value] of Object.entries(collections)) {
+    if (normalizeKey(key) === normalizedTarget || normalizeKey(value) === normalizedTarget) {
+      return value;
+    }
+  }
+
+  return collectionOption;
+}
+
+function resolveLocaleTarget(locale, systemConfig, languages) {
+  const localeMap = systemConfig?.system?.siteLocaleMap || {};
+  const languageMap = systemConfig?.system?.languages || {};
+  const localeEntry = localeMap[locale] || null;
+  const candidateIds = [localeEntry?.languageId, languageMap[localeEntry?.kontentLocaleCode], languageMap[locale]].filter(Boolean);
+  const candidateCodenames = [locale, localeEntry?.kontentLocaleCode].filter(Boolean);
+
+  for (const languageId of candidateIds) {
+    const language = languages.find((entry) => entry.id === languageId);
+    if (language) {
+      return language;
+    }
+  }
+
+  for (const codename of candidateCodenames) {
+    const language = languages.find((entry) => entry.codename === codename);
+    if (language) {
+      return language;
+    }
+  }
+
+  return null;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Output Writers
 // ─────────────────────────────────────────────────────────────────────────────
@@ -258,6 +320,19 @@ function writeJson(dirPath, fileName, data) {
   return filePath;
 }
 
+function getVariantStepId(variant) {
+  return variant?.workflow?.stepIdentifier?.id
+    || variant?.workflow?.workflowStepIdentifier?.id
+    || variant?.workflowStep?.id
+    || null;
+}
+
+function getVariantStepName(variant, workflowStepMap) {
+  return variant?.workflowStep?.name
+    || workflowStepMap.get(getVariantStepId(variant))?.name
+    || '';
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Main Logic
 // ─────────────────────────────────────────────────────────────────────────────
@@ -270,6 +345,7 @@ async function main() {
   loadDependencies(siteRoot);
 
   const credentials = loadCredentials(siteRoot);
+  const systemConfig = loadSystemConfig(siteRoot);
   const client = createManagementClient({
     environmentId: credentials.environmentId,
     apiKey: credentials.apiKey,
@@ -284,7 +360,7 @@ async function main() {
   console.log('Resolving language...');
   const languagesResponse = await client.listLanguages().toPromise();
   const languages = languagesResponse.data.items || [];
-  const targetLanguage = languages.find(l => l.codename === options.locale);
+  const targetLanguage = resolveLocaleTarget(options.locale, systemConfig, languages);
   
   if (!targetLanguage) {
     throw new Error(`Locale '${options.locale}' not found. Available: ${languages.map(l => l.codename).join(', ')}`);
@@ -292,6 +368,11 @@ async function main() {
   const targetLanguageId = targetLanguage.id;
   console.log(`  Resolved '${options.locale}' to ID: ${targetLanguageId}`);
   console.log(`  Last modified range: ${startDate.toISOString()} to ${endDate.toISOString()}`);
+
+  const targetCollectionId = resolveCollectionId(options.collection, systemConfig);
+  if (options.collection && targetCollectionId !== options.collection) {
+    console.log(`  Resolved collection '${options.collection}' to ID: ${targetCollectionId}`);
+  }
 
   // 2. Get workflows to identify draft vs published steps
   console.log('Fetching workflows...');
@@ -330,84 +411,84 @@ async function main() {
   // 3. Collect all items to filter by collection if needed
   let collectionItemIds = null;
   let scopedItems = null;
-  if (options.collection && options.contentType) {
-    console.log(`Fetching items to filter by collection (${options.collection})...`);
-    const itemsResponse = await client.listContentItems().toAllPromise();
-    collectionItemIds = new Set();
-    scopedItems = [];
-    for (const item of itemsResponse.data.items) {
-      if (item.collection && item.collection.id === options.collection) {
-        collectionItemIds.add(item.id);
-        scopedItems.push(item);
-      }
-    }
-    console.log(`  Found ${collectionItemIds.size} items in collection`);
+  let targetContentTypeId = null;
+  let contentTypes = null;
+
+  if (options.contentType || targetCollectionId) {
+    const typesResponse = await client.listContentTypes().toAllPromise();
+    contentTypes = typesResponse.data.items || [];
   }
-  
-  if (options.itemIds && !scopedItems) {
-    console.log('Fetching scoped items for explicit item IDs...');
+
+  if (options.contentType) {
+    const targetContentType = (contentTypes || []).find((type) => type.codename === options.contentType);
+    if (!targetContentType) {
+      throw new Error(`Content type '${options.contentType}' not found.`);
+    }
+    targetContentTypeId = targetContentType.id;
+  }
+
+  if (targetCollectionId || options.itemIds) {
+    console.log('Fetching scoped items...');
     const itemsResponse = await client.listContentItems().toAllPromise();
-    const itemIdSet = new Set(options.itemIds);
-    scopedItems = itemsResponse.data.items.filter((item) => itemIdSet.has(item.id));
-    console.log(`  Found ${scopedItems.length} matching items`);
+    const itemIdSet = options.itemIds ? new Set(options.itemIds) : null;
+
+    scopedItems = itemsResponse.data.items.filter((item) => {
+      if (targetCollectionId && item.collection?.id !== targetCollectionId) {
+        return false;
+      }
+
+      if (itemIdSet && !itemIdSet.has(item.id)) {
+        return false;
+      }
+
+      if (targetContentTypeId && item.type?.id !== targetContentTypeId) {
+        return false;
+      }
+
+      return true;
+    });
+
+    if (targetCollectionId) {
+      collectionItemIds = new Set(scopedItems.map((item) => item.id));
+      console.log(`  Found ${scopedItems.length} matching items in scope`);
+    } else {
+      console.log(`  Found ${scopedItems.length} matching items`);
+    }
   }
 
   // 4. Fetch all variants of the target content type (if specified)
   console.log('Fetching variants...');
   let allVariants = [];
   
-  if (options.contentType) {
+  if (scopedItems) {
+    const scopedItemIds = scopedItems.map((item) => item.id);
+    const scopedItemIdSet = new Set(scopedItemIds);
+    const scopedTypeIds = [...new Set(scopedItems.map((item) => item.type?.id).filter(Boolean))];
+    const scopedTypes = scopedTypeIds
+      .map((typeId) => (contentTypes || []).find((type) => type.id === typeId))
+      .filter(Boolean);
+
+    for (let typeIndex = 0; typeIndex < scopedTypes.length; typeIndex += 1) {
+      const scopedType = scopedTypes[typeIndex];
+      process.stdout.write(`\r  Fetching variants for scoped type ${typeIndex + 1}/${scopedTypes.length}: ${scopedType.codename}...`);
+
+      const response = await client
+        .listLanguageVariantsOfContentType()
+        .byTypeId(scopedType.id)
+        .toAllPromise();
+
+      const matchingVariants = (response.data.items || []).filter((variant) => scopedItemIdSet.has(variant.item.id));
+      allVariants.push(...matchingVariants);
+    }
+    console.log('');
+
+    allVariants = allVariants.filter((variant) => scopedItemIdSet.has(variant.item.id));
+  } else if (options.contentType) {
     const response = await client
       .listLanguageVariantsOfContentType()
       .byTypeCodename(options.contentType)
       .toAllPromise();
     allVariants = response.data.items;
-  } else if (options.collection) {
-    const collectionQuery = client.listLanguageVariantsByCollection();
-    const response = isUuid(options.collection)
-      ? await collectionQuery.byCollectionId(options.collection).toAllPromise()
-      : await collectionQuery.byCollectionCodename(options.collection).toAllPromise();
-    allVariants = response.data.items;
-  } else if (scopedItems) {
-    const scopedItemIds = scopedItems.map((item) => item.id);
-    const scopedItemIdSet = new Set(scopedItemIds);
-    const itemChunks = chunkArray(scopedItemIds, 25);
-
-    for (let chunkIndex = 0; chunkIndex < itemChunks.length; chunkIndex += 1) {
-      const itemChunk = itemChunks[chunkIndex];
-      process.stdout.write(`\r  Fetching target-locale variants for scoped items ${Math.min((chunkIndex * 25) + 1, scopedItemIds.length)}-${Math.min((chunkIndex + 1) * 25, scopedItemIds.length)}/${scopedItemIds.length}...`);
-
-      const chunkResults = await Promise.all(itemChunk.map(async (itemId) => {
-        try {
-          const response = await client
-            .viewLanguageVariant()
-            .byItemId(itemId)
-            .byLanguageId(targetLanguageId)
-            .toPromise();
-
-          const variant = response.data;
-          return {
-            item: { id: itemId },
-            language: { id: targetLanguageId },
-            workflow: variant.workflow || null,
-            workflowStep: variant.workflowStep || null,
-            lastModified: variant.lastModified || null,
-          };
-        } catch (error) {
-          const statusCode = error?.response?.status;
-          if (statusCode === 404) {
-            return null;
-          }
-          throw error;
-        }
-      }));
-
-      allVariants.push(...chunkResults.filter(Boolean));
-    }
-    console.log('');
-
-    // Guard against any unexpected variant outside the scoped item set.
-    allVariants = allVariants.filter((variant) => scopedItemIdSet.has(variant.item.id));
   } else {
     // If no content type, we need to fetch all content types and iterate
     const typesResponse = await client.listContentTypes().toAllPromise();
@@ -428,7 +509,7 @@ async function main() {
 
   // 5. Filter to target language and identify drafts
   console.log('Analyzing variants...');
-  const draftVariants = [];
+  const candidateVariants = [];
   
   for (const variant of allVariants) {
     const itemId = variant.item.id;
@@ -456,31 +537,32 @@ async function main() {
     }
     
     // Check workflow step - is it a draft (not published)?
-    const workflowStepId = variant.workflow?.workflowStepIdentifier?.id || variant.workflowStep?.id;
-    const isPublished = publishedStepIds.has(workflowStepId);
-    const isDraft = draftStepIds.has(workflowStepId);
+    const workflowStepId = getVariantStepId(variant);
+    const workflowStepName = getVariantStepName(variant, workflowStepMap);
+    const normalizedWorkflowStepName = workflowStepName.toLowerCase();
+    const isPublished = publishedStepIds.has(workflowStepId) || normalizedWorkflowStepName.includes('published');
+    const isDraft = draftStepIds.has(workflowStepId) || normalizedWorkflowStepName.includes('draft');
     
-    // We're interested in items in draft steps
-    if (isDraft || !isPublished) {
-      draftVariants.push({
-        itemId,
-        languageId,
-        lastModified: lastModified.toISOString(),
-        workflowStepId,
-        workflowStepName: workflowStepMap.get(workflowStepId)?.name || 'Unknown',
-      });
-    }
+    candidateVariants.push({
+      itemId,
+      languageId,
+      lastModified: lastModified.toISOString(),
+      workflowStepId,
+      workflowStepName: workflowStepName || 'Unknown',
+      workflowSuggestsDraft: isDraft,
+      workflowSuggestsPublished: isPublished,
+    });
   }
   
-  console.log(`  Found ${draftVariants.length} draft variants in target language`);
+  console.log(`  Found ${candidateVariants.length} recent locale variants to inspect`);
 
-  if (draftVariants.length === 0) {
-    console.log('\nNo draft variants found matching the filters.');
+  if (candidateVariants.length === 0) {
+    console.log('\nNo locale variants found matching the filters.');
     return;
   }
 
   // 6. For each draft, determine if there's a published fallback
-  console.log('Checking for published fallbacks...');
+  console.log('Checking current vs published variants...');
   const operations = [];
   let draftOnlyCount = 0;
   let hasPublishedCount = 0;
@@ -490,9 +572,9 @@ async function main() {
     itemNameMap.set(item.id, item.name);
   }
 
-  for (let i = 0; i < draftVariants.length; i++) {
-    const variant = draftVariants[i];
-    process.stdout.write(`\r  Checking ${i + 1}/${draftVariants.length}...`);
+  for (let i = 0; i < candidateVariants.length; i++) {
+    const variant = candidateVariants[i];
+    process.stdout.write(`\r  Checking ${i + 1}/${candidateVariants.length}...`);
     
     let itemName = itemNameMap.get(variant.itemId);
     if (!itemName) {
@@ -505,35 +587,33 @@ async function main() {
       }
     }
     
-    // Try to get the published version
     let hasPublishedVersion = false;
+    let publishedVariant = null;
     try {
       const publishedResponse = await client
         .viewLanguageVariant()
         .byItemId(variant.itemId)
         .byLanguageId(variant.languageId)
+        .published()
         .toPromise();
-      
-      // Check if the variant returned is actually published
-      const currentStepId = publishedResponse.data.workflow?.workflowStepIdentifier?.id;
-      hasPublishedVersion = publishedStepIds.has(currentStepId);
+
+      publishedVariant = publishedResponse.data;
+      hasPublishedVersion = true;
     } catch {
-      // 404 means no variant exists at all - definitely draft only
       hasPublishedVersion = false;
     }
-    
-    // Also check via the published endpoint
-    if (!hasPublishedVersion) {
-      try {
-        await client
-          .publishedContentItemElements()
-          .byItemId(variant.itemId)
-          .byLanguageId(variant.languageId)
-          .toPromise();
-        hasPublishedVersion = true;
-      } catch {
-        hasPublishedVersion = false;
-      }
+
+    const publishedStepId = getVariantStepId(publishedVariant);
+    const publishedLastModified = publishedVariant?.lastModified || null;
+    const currentLooksPublished = variant.workflowSuggestsPublished && !variant.workflowSuggestsDraft;
+    const currentMatchesPublished = hasPublishedVersion
+      && publishedStepId === variant.workflowStepId
+      && publishedLastModified === variant.lastModified;
+
+    const shouldRemoveDraft = !currentLooksPublished && (!currentMatchesPublished || !hasPublishedVersion || variant.workflowSuggestsDraft);
+
+    if (!shouldRemoveDraft) {
+      continue;
     }
 
     if (hasPublishedVersion) {
@@ -569,7 +649,7 @@ async function main() {
       itemIds: options.itemIds || null,
     },
     statistics: {
-      totalDraftVariants: draftVariants.length,
+      totalDraftVariants: operations.length,
       draftOnlyItems: draftOnlyCount,
       itemsWithPublishedFallback: hasPublishedCount,
     },

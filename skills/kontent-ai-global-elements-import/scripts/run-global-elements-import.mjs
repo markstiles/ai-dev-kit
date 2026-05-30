@@ -876,17 +876,12 @@ async function ensureLinkTargets({ client, itemId, languageId, sourceItems, targ
   return nextTargets;
 }
 
-function shouldCreateDistinctFooterImageTargets(note) {
-  const value = String(note || '');
-  return [
-    /^Footer sub 1 - Payment methods - We accept\b/i,
-    /^Footer sub 2 - Apps downloads - Download now\b/i,
-    /^Footer sub 5 - Contact logo - Part of StoneX\b/i,
-  ].some((pattern) => pattern.test(value));
+function shouldCreateDistinctImageTargets() {
+  return true;
 }
 
 async function ensureImageTargets({ client, itemId, languageId, sourceItems, targetItems, execute, changes, note }) {
-  if (shouldCreateDistinctFooterImageTargets(note)) {
+  if (shouldCreateDistinctImageTargets()) {
     const nextTargets = [];
 
     for (let index = 0; index < sourceItems.length; index += 1) {

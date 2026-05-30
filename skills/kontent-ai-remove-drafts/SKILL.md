@@ -29,6 +29,7 @@ It handles two scenarios:
 1. Credentials in the site `.env` file:
    - `KONTENT_API_KEY` (Management API key)
    - `KONTENT_ENVIRONMENT_ID` (Project/environment GUID)
+2. Site metadata in `kontent-ai-system.json` is strongly recommended so the skill can resolve locale and collection IDs without extra lookup guesswork.
 2. `dotenv` package installed in the workspace root
 3. A required locale and required last-modified date range for every run
 
@@ -160,3 +161,4 @@ The skill uses these Kontent.ai Management API operations:
 2. This skill never deletes the shared content item container. It operates only on the requested locale variant.
 3. Date-only values are interpreted in UTC. `--start-date` uses the start of the day and `--end-date` uses the end of the day.
 4. The script still accepts `--language` as a backwards-compatible alias for `--locale`.
+5. When `kontent-ai-system.json` is present, locale IDs and known collection aliases are resolved from that file before falling back to live API lookups.

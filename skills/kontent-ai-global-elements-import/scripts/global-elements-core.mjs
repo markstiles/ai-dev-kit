@@ -972,7 +972,16 @@ async function createRuntime(context, config) {
     if (cache.has(itemId)) return cache.get(itemId);
 
     const promise = (async () => {
-      const itemResponse = await client.viewContentItem().byItemId(itemId).toPromise();
+      let itemResponse;
+      try {
+        itemResponse = await client.viewContentItem().byItemId(itemId).toPromise();
+      } catch (error) {
+        if (isNotFoundError(error)) {
+          return { item: null, variant: { item: { id: itemId }, elements: [] } };
+        }
+        throw error;
+      }
+
       if (ignoredHeaderNames.has(itemResponse.data?.name)) {
         return {
           item: itemResponse.data,
@@ -1016,6 +1025,9 @@ async function createRuntime(context, config) {
 
   async function decodeReference(refId, depth = 0) {
     const { item, variant } = await fetchItem(refId);
+    if (!item?.id) {
+      return null;
+    }
     const typeId = item.type?.id;
 
     if (typeId === TYPE_IDS.link) {
@@ -1085,12 +1097,14 @@ async function createRuntime(context, config) {
         type: 'Link Group',
         title: normaliseText(getElementValue(variant, FIELD_IDS.linkGroup.title)),
         description: normaliseText(getElementValue(variant, FIELD_IDS.linkGroup.description)),
-        detailLinks,
-        links,
-        images,
-        groups,
+        detailLinks: detailLinks.filter(Boolean),
+        links: links.filter(Boolean),
+        images: images.filter(Boolean),
+        groups: groups.filter(Boolean),
         totalLinks:
-          links.length + detailLinks.length + groups.reduce((sum, group) => sum + (group.totalLinks || 0), 0),
+          links.filter(Boolean).length
+          + detailLinks.filter(Boolean).length
+          + groups.filter(Boolean).reduce((sum, group) => sum + (group.totalLinks || 0), 0),
       };
     }
 
@@ -1112,7 +1126,13 @@ async function createRuntime(context, config) {
     const topLevelImages = [];
     for (const ref of topLevelImageRefs) topLevelImages.push(await decodeReference(ref.id));
 
-    return { id: itemId, itemName: item.name, nested, topLevelLinks, topLevelImages };
+    return {
+      id: itemId,
+      itemName: item.name,
+      nested: nested.filter(Boolean),
+      topLevelLinks: topLevelLinks.filter(Boolean),
+      topLevelImages: topLevelImages.filter(Boolean),
+    };
   }
 
   return { decodeRootGlobalItem };
