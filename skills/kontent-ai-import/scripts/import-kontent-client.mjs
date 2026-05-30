@@ -133,8 +133,13 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
   const packageRoot = findPackageRoot(siteDir);
   const workspaceRequire = createRequire(join(packageRoot, 'package.json'));
   const { createManagementClient } = workspaceRequire('@kontent-ai/management-sdk');
+  const { HttpService } = workspaceRequire('@kontent-ai/core-sdk');
 
-  const client = createManagementClient({ environmentId, apiKey });
+  const client = createManagementClient({
+    environmentId,
+    apiKey,
+    httpService: new HttpService({ logErrorsToConsole: false }),
+  });
   const cache = {
     contentTypesById: null,
     contentTypesByCodename: null,
@@ -516,11 +521,22 @@ export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
     },
 
     async createNewVersion(itemId, languageId) {
-      return withKontentRetry(() => client
+      const key = `${itemId}:${languageId}`;
+      cache.viewedVariants.delete(key);
+
+      const response = await withKontentRetry(() => client
         .createNewVersionOfLanguageVariant()
         .byItemId(itemId)
         .byLanguageId(languageId)
         .toPromise());
+
+      cache.viewedVariants.delete(key);
+      return response;
+    },
+
+    clearVariantCache(itemId, languageId) {
+      const key = `${itemId}:${languageId}`;
+      cache.viewedVariants.delete(key);
     },
 
     async deleteItem(itemId) {

@@ -68,6 +68,7 @@ function loadDependencies(siteRoot) {
   const requireFromSite = createRequire(join(siteRoot, '__skill-runtime__.cjs'));
   const dependencies = {
     ManagementClient: requireFromSite('@kontent-ai/management-sdk').ManagementClient,
+    HttpService: requireFromSite('@kontent-ai/core-sdk').HttpService,
     cheerio: requireFromSite('cheerio'),
   };
 
@@ -81,10 +82,11 @@ function buildIgnoredNameSet(mapping, scope) {
 }
 
 function createClient(siteRoot) {
-  const { ManagementClient } = loadDependencies(siteRoot);
+  const { ManagementClient, HttpService } = loadDependencies(siteRoot);
   return new ManagementClient({
     environmentId: ENVIRONMENT_ID,
     apiKey: API_KEY,
+    httpService: new HttpService({ logErrorsToConsole: false }),
   });
 }
 
@@ -469,6 +471,154 @@ function extractFooterLabelText($, selector) {
   return normaliseText($(selector).first().text());
 }
 
+function scoreFooterIconGroupKinds(group) {
+  const haystack = normaliseComparisonKey(
+    [
+      group?.title,
+      ...(Array.isArray(group?.links) ? group.links.flatMap((link) => [link.label, link.href, link.gtmName, link.imageAlt, link.imageSrc]) : []),
+      ...(Array.isArray(group?.images) ? group.images.flatMap((image) => [image.alt, image.src]) : []),
+    ].join(' ')
+  );
+
+  const scores = {
+    social: 0,
+    apps: 0,
+    payments: 0,
+  };
+
+  if (/facebook\.com|instagram\.com|youtube\.com|linkedin\.com|tiktok\.com|twitter\.com|x\.com/.test(haystack)) {
+    scores.social += 4;
+  }
+  if (/icon-footer-(facebook|instagram|youtube|linkedin|tiktok|x)|\/social\//.test(haystack)) {
+    scores.social += 3;
+  }
+  if (/facebook|instagram|youtube|twitter|x white|social|linkedin|tiktok/.test(haystack)) {
+    scores.social += 1;
+  }
+
+  if (/apps\.apple\.com|play\.google\.com/.test(haystack)) {
+    scores.apps += 4;
+  }
+  if (/trade-on-tradingview|tradingview-login-instructions|download-trading-platforms|app-store|google-store/.test(haystack)) {
+    scores.apps += 3;
+  }
+  if (/app store|apps apple|google play|play google|tradingview|download now|get it on google play|download on the app store/.test(haystack)) {
+    scores.apps += 1;
+  }
+
+  if (/fxall-mastercard|fxall-visa|wire transfer|wire|\bach\b|we accept|payment/.test(haystack)) {
+    scores.payments += 3;
+  }
+  if (/mastercard|\bvisa\b/.test(haystack)) {
+    scores.payments += 2;
+  }
+
+  return scores;
+}
+
+function classifyFooterIconGroup(group) {
+  const scores = scoreFooterIconGroupKinds(group);
+  const rankedKinds = Object.entries(scores)
+    .filter(([, score]) => score > 0)
+    .sort((left, right) => {
+      if (right[1] !== left[1]) {
+        return right[1] - left[1];
+      }
+
+      const priority = {
+        apps: 0,
+        social: 1,
+        payments: 2,
+      };
+
+      return priority[left[0]] - priority[right[0]];
+    });
+
+  if (rankedKinds.length > 0) {
+    return rankedKinds[0][0];
+  }
+
+  return null;
+}
+
+function inferFooterSubgroupTitle(value) {
+  const text = normaliseText(value);
+  const key = normaliseComparisonKey(text);
+
+  if (/mastercard/.test(key)) return 'Mastercard';
+  if (/\bvisa\b/.test(key)) return 'Visa';
+  if (/wire/.test(key)) return 'Wire Transfer';
+  if (/\bach\b/.test(key)) return 'ACH';
+  if (/download on the app store|app store|apple/.test(key)) return 'Download on the app store';
+  if (/get it on google play|google play|android|google/.test(key)) return 'Get it on Google Play';
+  if (/tradingview/.test(key)) return 'Trade on TradingView';
+  if (/facebook/.test(key)) return 'Facebook';
+  if (/(^|\s)x(\s|$)|twitter/.test(key)) return 'X';
+  if (/instagram/.test(key)) return 'Instagram';
+  if (/youtube/.test(key)) return 'YouTube';
+  if (/stonex/.test(key)) return 'StoneX';
+
+  return text;
+}
+
+function buildFooterPaymentMethodSource(group, title = 'We accept') {
+  const images = Array.isArray(group?.images) ? group.images.filter((image) => image?.alt || image?.src) : [];
+  const subgroups = images.map((image) => ({
+    title: inferFooterSubgroupTitle(image.alt || image.src),
+    links: [],
+    images: [image],
+    totalLinks: 0,
+    totalImages: 1,
+  }));
+
+  return {
+    title: normaliseText(title || group?.title),
+    links: [],
+    images: [],
+    subgroups,
+    totalLinks: 0,
+    totalImages: images.length,
+  };
+}
+
+function buildFooterAppDownloadSource(group, title = 'Download now') {
+  const links = Array.isArray(group?.links) ? group.links.filter((link) => link?.href || link?.label || link?.gtmName || link?.imageSrc) : [];
+  const subgroups = links.map((link) => {
+    const image = link.imageAlt || link.imageSrc
+      ? [{ alt: normaliseText(link.imageAlt), src: normaliseUrl(link.imageSrc) }]
+      : [];
+
+    return {
+      title: inferFooterSubgroupTitle(link.label || link.gtmName || link.imageAlt || link.href),
+      links: [link],
+      images: image,
+      totalLinks: 1,
+      totalImages: image.length,
+    };
+  });
+
+  return {
+    title: normaliseText(title || group?.title),
+    links: [],
+    images: [],
+    subgroups,
+    totalLinks: links.length,
+    totalImages: subgroups.reduce((sum, subgroup) => sum + (subgroup.totalImages || 0), 0),
+  };
+}
+
+function buildFooterLinksOnlySource(group, title = '') {
+  const links = Array.isArray(group?.links) ? group.links.filter((link) => link?.href || link?.label || link?.gtmName) : [];
+
+  return {
+    title: normaliseText(title || group?.title),
+    links,
+    images: [],
+    totalLinks: links.length,
+    totalImages: 0,
+  };
+}
+
 function assignFooterIconGroupSources($, localeCode, footerSelectorConfig) {
   const iconGroups = extractFooterIconGroups($, footerSelectorConfig.selectors.iconGroups).filter(
     (group) => group?.totalLinks > 0 || group?.totalImages > 0 || group?.title
@@ -485,28 +635,62 @@ function assignFooterIconGroupSources($, localeCode, footerSelectorConfig) {
     };
   }
 
-  if (iconGroups.length === 3) {
-    return {
-      paymentMethods: mergeFooterGroups([iconGroups[0]], 'We accept'),
-      appDownloads: mergeFooterGroups([iconGroups[1]], 'Download now'),
-      socialMedia: mergeFooterGroups([iconGroups[2]], 'Connect'),
-      iconGroups,
-    };
+  const classified = {
+    payments: [],
+    apps: [],
+    social: [],
+    unknown: [],
+  };
+
+  for (const group of iconGroups) {
+    const kind = classifyFooterIconGroup(group);
+    if (kind === 'payments') {
+      classified.payments.push(group);
+    } else if (kind === 'apps') {
+      classified.apps.push(group);
+    } else if (kind === 'social') {
+      classified.social.push(group);
+    } else {
+      classified.unknown.push(group);
+    }
   }
 
-  if (iconGroups.length === 1) {
+  if (iconGroups.length === 1 && classified.social.length === 0 && classified.apps.length === 0 && classified.payments.length === 0) {
+    classified.social.push(iconGroups[0]);
+  }
+
+  const paymentGroup = classified.payments.length > 0
+    ? buildFooterPaymentMethodSource(mergeFooterGroups(classified.payments, 'We accept'))
+    : null;
+  const appGroup = classified.apps.length > 0
+    ? buildFooterAppDownloadSource(mergeFooterGroups(classified.apps, 'Download now'))
+    : null;
+  const socialGroup = classified.social.length > 0
+    ? buildFooterLinksOnlySource(mergeFooterGroups(classified.social, 'Connect'), 'Connect')
+    : null;
+
+  if (paymentGroup || appGroup || socialGroup) {
     return {
-      paymentMethods: null,
-      appDownloads: null,
-      socialMedia: mergeFooterGroups([iconGroups[0]], 'Connect'),
+      paymentMethods: paymentGroup,
+      appDownloads: appGroup,
+      socialMedia: socialGroup,
       iconGroups,
     };
   }
 
   return {
-    paymentMethods: extractFooterGroupByTitle($, footerSelectorConfig.selectors.iconGroups, 'We accept'),
-    appDownloads: extractFooterGroupByTitle($, footerSelectorConfig.selectors.iconGroups, 'Download now'),
-    socialMedia: extractFooterGroupByTitle($, footerSelectorConfig.selectors.iconGroups, 'Connect'),
+    paymentMethods: buildFooterPaymentMethodSource(
+      extractFooterGroupByTitle($, footerSelectorConfig.selectors.iconGroups, 'We accept'),
+      'We accept'
+    ),
+    appDownloads: buildFooterAppDownloadSource(
+      extractFooterGroupByTitle($, footerSelectorConfig.selectors.iconGroups, 'Download now'),
+      'Download now'
+    ),
+    socialMedia: buildFooterLinksOnlySource(
+      extractFooterGroupByTitle($, footerSelectorConfig.selectors.iconGroups, 'Connect'),
+      'Connect'
+    ),
     iconGroups,
   };
 }
@@ -544,6 +728,7 @@ function extractFooterLinksGroup($, selector, title) {
 }
 
 function extractFooterImagesGroup($, selector, title, matcher) {
+  const seen = new Set();
   const images = $(selector)
     .toArray()
     .map((imageElement) => {
@@ -554,6 +739,14 @@ function extractFooterImagesGroup($, selector, title, matcher) {
       };
     })
     .filter((image) => (typeof matcher === 'function' ? matcher(image) : true))
+    .filter((image) => {
+      const key = `${image.alt || ''}::${image.src || ''}`;
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    })
     .filter((image) => image.alt || image.src);
 
   if (images.length === 0 && !title) {
@@ -929,6 +1122,7 @@ function classifyHeaderTarget(headerTarget) {
   const ignoredNames = new Set(Array.isArray(headerTarget.ignoreNames) ? headerTarget.ignoreNames : []);
   const visibleNested = headerTarget.nested.filter((item) => !ignoredNames.has(item.name));
   return {
+    textPlainFields: visibleNested.filter((item) => item.type === 'Text - plain'),
     disclaimers: visibleNested.filter(
       (item) =>
         (item.type === 'Text - rich' || item.type === 'Text - plain') && /disclaimer/i.test(item.name)
@@ -1262,18 +1456,11 @@ function buildHeaderFieldAwareGroups({ mapping, $, headerTarget, localeCode }) {
     $,
     getRuleSelector(supportRule, '.stx-top-bar .stx-umbrella.right .iconLinks > a.stx-umbrella__link-icon')
   );
-  const backButtonTarget = findTargetLink(
-    (item) => /header\s*-\s*megamenu\s*-\s*back/i.test(item.name) || /^back$/i.test(item.label)
+  const backButtonTarget = headerTarget.textPlainFields.find(
+    (item) => item.type === 'Text - plain' && /header\s*-\s*megamenu\s*-\s*back/i.test(item.name)
   );
   const backButtonLabel = extractFirstText($, getRuleSelector(backButtonRule, '.stx-back-button--regional'));
-  const backButtonSource = backButtonLabel
-    ? {
-        label: backButtonLabel,
-        href: backButtonTarget?.href || '',
-        gtmName: backButtonTarget?.gtmName || '',
-        gtmContext: backButtonTarget?.gtmContext || '',
-      }
-    : null;
+  const backButtonSource = backButtonLabel ? { text: backButtonLabel } : null;
 
   const directLinkFields = [
     {
@@ -1316,8 +1503,8 @@ function buildHeaderFieldAwareGroups({ mapping, $, headerTarget, localeCode }) {
           slot: 1,
           source: field.source,
           target: field.target,
-          htmlValue: field.source?.label || field.source?.href || field.source?.imageAlt || '',
-          targetValue: field.target?.label || field.target?.href || '',
+          htmlValue: field.source?.label || field.source?.href || field.source?.imageAlt || field.source?.text || '',
+          targetValue: field.target?.label || field.target?.href || field.target?.text || '',
         },
       ],
     });
@@ -1680,7 +1867,7 @@ function buildFooterSelectorConfig({ context, localeCode, fallbackAudit }) {
     legalLinks: '#footer .horizontal .link-list-wrapper a, #landing-footer-content .horizontal .link-list-wrapper a, .horizontal .link-list-wrapper a',
     utilityLinks: '#footer .order-lg-last .link-list-wrapper a, #landing-footer-content .order-lg-last .link-list-wrapper a, .order-lg-last .link-list-wrapper a',
     contactHelpText: '#footer .component.rich-text .component-content p, #landing-footer-content .component.rich-text .component-content p, .component.rich-text .component-content p',
-    contactLogoImages: '#footer .file-type-icon-media-link img, #landing-footer-content .file-type-icon-media-link img, .file-type-icon-media-link img',
+    contactLogoImages: '#footer .row > .component:nth-child(3) .row .column-splitter .image img, #footer .row > .component:nth-child(4) .row .column-splitter .image img, #footer .file-type-icon-media-link img, #landing-footer-content .file-type-icon-media-link img, .file-type-icon-media-link img',
   };
 
   return {
@@ -1877,6 +2064,12 @@ export async function collectGlobalElementsAnalysis(options = {}) {
     'Need help?'
   );
   const footerSocialMediaSource = footerIconGroupSources.socialMedia;
+  const footerContactLogoSource = extractFooterImagesGroup(
+    $footer,
+    footerSelectorConfig.selectors.contactLogoImages,
+    'Part of StoneX',
+    (image) => /part\s*of\s*stonex|partofstonex/i.test(`${image?.alt || ''} ${image?.src || ''}`)
+  );
   const footerLegalLinksSource = extractFooterLinksGroup(
     $footer,
     footerSelectorConfig.selectors.legalLinks,
@@ -1969,6 +2162,13 @@ export async function collectGlobalElementsAnalysis(options = {}) {
       'Footer sub 4 - Social media - Connect',
       footerSocialMediaSource ? [footerSocialMediaSource] : [],
       findFooterTargetGroupsByName(footerTarget, 'Footer sub 4 - Social media - Connect'),
+      (item) => `${item.title} (${item.totalLinks} links, ${item.totalImages} images)`,
+      (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links, ${item.images.length} images)`
+    ),
+    orderedComparison(
+      'Footer sub 5 - Contact logo - Part of StoneX',
+      footerContactLogoSource ? [footerContactLogoSource] : [],
+      findFooterTargetGroupsByName(footerTarget, 'Footer sub 5 - Contact logo - Part of StoneX'),
       (item) => `${item.title} (${item.totalLinks} links, ${item.totalImages} images)`,
       (item) => `${item.name}${item.title ? ` / ${item.title}` : ''} (${item.totalLinks || 0} links, ${item.images.length} images)`
     ),

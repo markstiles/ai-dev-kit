@@ -7,6 +7,10 @@ import { createKontentImportClient } from '../../kontent-ai-import/scripts/impor
 
 const FIELD_IDS = {
   allPurpose: {
+    images: 'c8960f1a-331e-4e06-b246-442b659c5fcb',
+    link: 'e61fa478-2633-46ed-8d93-86238e32ee3a',
+    textsPlain: 'ae873e13-a39b-495f-b965-a2088c9a376e',
+    textsRich: '157f7f76-bd1d-4e47-a653-177058fdd6db',
     nested: '2a70b1ef-8043-42a4-941e-006e3a5ee4b2',
   },
   link: {
@@ -25,6 +29,7 @@ const FIELD_IDS = {
   image: {
     url: '4e54caf9-3631-4fa0-93c4-acc9c23dc3a6',
     alt: '30e8fe7d-0a37-4d0a-ac34-e1a3f20634f5',
+    title: '865dadcb-cad8-47e5-8aff-f47cdb7d1d16',
   },
   textPlain: {
     text: '4b9b86bf-9c9c-4d13-99bf-10f23a5825aa',
@@ -36,7 +41,9 @@ const FIELD_IDS = {
 
 const TYPE_IDS = {
   link: 'd101c06c-da3b-4787-917c-fb9bf8f2ce33',
+  image: '736459eb-dcf0-4908-a837-ce410923509a',
   linkGroup: 'ba104fc6-1ecf-49df-a09c-11789f3bda8a',
+  textRich: 'bd8e5b42-96f2-4fe6-9ee2-8e7fda83cd7a',
 };
 
 let defaultLanguageId = null;
@@ -81,6 +88,30 @@ function normaliseScope(value) {
 
 function normaliseText(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
+}
+
+function escapeHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildRichTextHtml(source) {
+  const rawValue = String(source?.text || source?.html || source?.htmlValue || source?.value || '').trim();
+  if (!rawValue) {
+    return '';
+  }
+
+  const paragraphs = rawValue
+    .replace(/\r\n/g, '\n')
+    .split(/\n\s*\n+/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean)
+    .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, '<br>')}</p>`);
+
+  return paragraphs.join('');
 }
 
 function normaliseUrl(value) {
@@ -383,20 +414,31 @@ function getErrorMessage(error) {
   return [baseMessage, ...validationErrors].filter(Boolean).join(' | ');
 }
 
+function waitForRetry(ms) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 async function upsertVariantWithRetry(client, itemId, languageId, elements, options = {}) {
   const sourceLanguageId = Object.prototype.hasOwnProperty.call(options, 'sourceLanguageId')
     ? options.sourceLanguageId
     : (defaultLanguageId || undefined);
-  try {
-    return await client.upsertVariant({ itemId, languageId, elements, sourceLanguageId });
-  } catch (error) {
-    const message = String(error?.response?.data?.message || error?.message || '');
-    if (!/published|new version/i.test(message)) {
-      throw error;
-    }
 
-    await client.createNewVersion(itemId, languageId);
-    return client.upsertVariant({ itemId, languageId, elements, sourceLanguageId });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      return await client.upsertVariant({ itemId, languageId, elements, sourceLanguageId });
+    } catch (error) {
+      const message = String(error?.response?.data?.message || error?.message || '');
+      if (!/published|new version/i.test(message) || attempt === 3) {
+        throw error;
+      }
+
+      client.clearVariantCache?.(itemId, languageId);
+      await client.createNewVersion(itemId, languageId);
+      client.clearVariantCache?.(itemId, languageId);
+      await waitForRetry(300 * (attempt + 1));
+    }
   }
 }
 
@@ -430,6 +472,9 @@ function toReferenceArray(value) {
 function getTargetTypeName(typeId) {
   if (typeId === TYPE_IDS.link) {
     return 'Link';
+  }
+  if (typeId === TYPE_IDS.image) {
+    return 'Image';
   }
   if (typeId === TYPE_IDS.linkGroup) {
     return 'Link Group';
@@ -480,19 +525,44 @@ async function buildReferencedTarget(client, ref, languageId) {
     target.href = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.link.urlExternal);
   }
 
+  if (item.type?.id === TYPE_IDS.image) {
+    const variantResult = await client.getLanguageVariant(refId, languageId);
+    const fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
+      ? await client.getLanguageVariant(refId, defaultLanguageId)
+      : null;
+    const elementMap = variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {});
+    target.title = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.image.title);
+    target.label = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.image.alt);
+    target.href = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.image.url);
+    target.src = target.href;
+  }
+
   return target;
 }
 
 async function hydrateLinkGroupTarget(client, itemId, languageId, target = {}) {
+  if (/^dry-run-/i.test(String(itemId || ''))) {
+    return {
+      ...target,
+      id: itemId,
+      type: target?.type || 'Link Group',
+      detailLinks: Array.isArray(target?.detailLinks) ? target.detailLinks : [],
+      links: Array.isArray(target?.links) ? target.links : [],
+      images: Array.isArray(target?.images) ? target.images : [],
+      groups: Array.isArray(target?.groups) ? target.groups : [],
+    };
+  }
+
   const variantResult = await client.getLanguageVariant(itemId, languageId);
   const fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
     ? await client.getLanguageVariant(itemId, defaultLanguageId)
     : null;
   const elementMap = variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {});
 
-  const [detailLinks, links, groups] = await Promise.all([
+  const [detailLinks, links, images, groups] = await Promise.all([
     Promise.all(toReferenceArray(getElementRawValue(elementMap, FIELD_IDS.linkGroup.detailLink)).map((ref) => buildReferencedTarget(client, ref, languageId))),
     Promise.all(toReferenceArray(getElementRawValue(elementMap, FIELD_IDS.linkGroup.links)).map((ref) => buildReferencedTarget(client, ref, languageId))),
+    Promise.all(toReferenceArray(getElementRawValue(elementMap, FIELD_IDS.linkGroup.image)).map((ref) => buildReferencedTarget(client, ref, languageId))),
     Promise.all(toReferenceArray(getElementRawValue(elementMap, FIELD_IDS.linkGroup.groups)).map((ref) => buildReferencedTarget(client, ref, languageId))),
   ]);
 
@@ -503,13 +573,16 @@ async function hydrateLinkGroupTarget(client, itemId, languageId, target = {}) {
     title: normaliseText(target?.title || getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.linkGroup.title)),
     detailLinks: detailLinks.filter(Boolean),
     links: links.filter(Boolean),
+    images: images.filter(Boolean),
     groups: groups.filter(Boolean),
   };
 }
 
 async function updateTextItem({ client, itemId, languageId, source, target, execute, changes, note }) {
   const fieldId = target?.type === 'Text - rich' ? FIELD_IDS.textRich.text : FIELD_IDS.textPlain.text;
-  const textValue = normaliseText(source?.text || source?.htmlValue || source?.value);
+  const textValue = target?.type === 'Text - rich'
+    ? buildRichTextHtml(source)
+    : normaliseText(source?.text || source?.htmlValue || source?.value);
   changes.push({ type: 'update-text', itemId, languageId, note, source: { text: textValue }, targetType: target?.type || null });
   if (!execute) {
     return;
@@ -535,11 +608,12 @@ async function updateLinkItem({ client, itemId, languageId, source, execute, cha
 }
 
 async function updateImageItem({ client, itemId, languageId, source, execute, changes, note }) {
-  const imageUrl = normaliseUrl(source?.src || source?.imageSrc);
+  const imageUrl = toAbsoluteForexUrl(source?.src || source?.imageSrc);
   const imageAlt = normaliseText(source?.alt || source?.imageAlt);
   const elements = [
     buildElement(FIELD_IDS.image.url, imageUrl),
     buildElement(FIELD_IDS.image.alt, imageAlt),
+    buildElement(FIELD_IDS.image.title, imageAlt),
   ];
 
   changes.push({ type: 'update-image', itemId, languageId, note, source: { src: imageUrl, alt: imageAlt } });
@@ -548,6 +622,53 @@ async function updateImageItem({ client, itemId, languageId, source, execute, ch
   }
 
   await upsertVariantWithRetry(client, itemId, languageId, elements);
+}
+
+async function createImageItem({ client, parentItemId, languageId, source, execute, changes, note }) {
+  const imageUrl = toAbsoluteForexUrl(source?.src || source?.imageSrc);
+  const imageAlt = normaliseText(source?.alt || source?.imageAlt);
+  changes.push({ type: 'create-image-item', parentItemId, languageId, note, source: { src: imageUrl, alt: imageAlt } });
+
+  if (!execute) {
+    return {
+      id: buildDryRunId('image', `${note}:${imageAlt || imageUrl}`),
+      type: 'Image',
+      title: imageAlt,
+      alt: imageAlt,
+      src: imageUrl,
+    };
+  }
+
+  const parentItem = await client.getContentItem(parentItemId);
+  const itemLabel = imageAlt || extractLastPathSegment(imageUrl) || 'image';
+  const itemCodename = buildScopedCodename('image', `${parentItem?.name || 'group'}_${note}_${itemLabel}`);
+  const existingItem = await client.findItemByCodename(itemCodename);
+  const created = existingItem?.type?.id === TYPE_IDS.image
+    ? existingItem
+    : await client.createItem({
+      name: `${normaliseText(parentItem?.name || 'Image')} - ${itemLabel}`,
+      codename: itemCodename,
+      typeId: TYPE_IDS.image,
+      collectionId: parentItem?.collection?.id || null,
+    });
+
+  await updateImageItem({
+    client,
+    itemId: created.id,
+    languageId,
+    source,
+    execute: true,
+    changes,
+    note: `${note} created`,
+  });
+
+  return {
+    id: created.id,
+    type: 'Image',
+    title: imageAlt,
+    alt: imageAlt,
+    src: imageUrl,
+  };
 }
 
 async function createLinkItem({ client, parentItemId, languageId, source, execute, changes, note }) {
@@ -643,6 +764,54 @@ async function createLinkGroupItem({ client, parentItemId, languageId, source, e
   };
 }
 
+async function createRichTextItem({ client, parentItemId, languageId, source, execute, changes, note, slot }) {
+  changes.push({
+    type: 'create-text-item',
+    parentItemId,
+    languageId,
+    note,
+    source: { text: String(source?.html || source?.text || '').slice(0, 200) },
+  });
+
+  if (!execute) {
+    return {
+      id: buildDryRunId('text-rich', `${note}:${slot}:${source?.text || source?.html || ''}`),
+      type: 'Text - rich',
+      text: String(source?.html || source?.text || '').trim(),
+    };
+  }
+
+  const parentItem = await client.getContentItem(parentItemId);
+  const seed = `${note}_${slot}_${source?.text || source?.html || ''}`;
+  const itemCodename = buildScopedCodename('global_footer_rich_text', seed);
+  const existingItem = await client.findItemByCodename(itemCodename);
+  const created = existingItem?.type?.id === TYPE_IDS.textRich
+    ? existingItem
+    : await client.createItem({
+      name: `Footer rich text ${slot} - ${normaliseText(source?.text).slice(0, 48) || 'support block'}`,
+      codename: itemCodename,
+      typeId: TYPE_IDS.textRich,
+      collectionId: parentItem?.collection?.id || null,
+    });
+
+  await updateTextItem({
+    client,
+    itemId: created.id,
+    languageId,
+    source,
+    target: { type: 'Text - rich' },
+    execute: true,
+    changes,
+    note: `${note} created`,
+  });
+
+  return {
+    id: created.id,
+    type: 'Text - rich',
+    text: String(source?.html || source?.text || '').trim(),
+  };
+}
+
 async function syncLinkGroupRefs({ client, itemId, languageId, fieldId, entries, execute, changes, note, type }) {
   changes.push({ type, itemId, languageId, note, count: entries.length });
   if (!execute) {
@@ -707,6 +876,113 @@ async function ensureLinkTargets({ client, itemId, languageId, sourceItems, targ
   return nextTargets;
 }
 
+function shouldCreateDistinctFooterImageTargets(note) {
+  const value = String(note || '');
+  return [
+    /^Footer sub 1 - Payment methods - We accept\b/i,
+    /^Footer sub 2 - Apps downloads - Download now\b/i,
+    /^Footer sub 5 - Contact logo - Part of StoneX\b/i,
+  ].some((pattern) => pattern.test(value));
+}
+
+async function ensureImageTargets({ client, itemId, languageId, sourceItems, targetItems, execute, changes, note }) {
+  if (shouldCreateDistinctFooterImageTargets(note)) {
+    const nextTargets = [];
+
+    for (let index = 0; index < sourceItems.length; index += 1) {
+      const created = await createImageItem({
+        client,
+        parentItemId: itemId,
+        languageId,
+        source: sourceItems[index],
+        execute,
+        changes,
+        note: `${note} image ${index + 1}`,
+      });
+      nextTargets.push(created);
+    }
+
+    const refsChanged = nextTargets.length !== (targetItems || []).length
+      || nextTargets.some((entry, index) => entry?.id !== (targetItems || [])[index]?.id);
+
+    if (refsChanged) {
+      await syncLinkGroupRefs({
+        client,
+        itemId,
+        languageId,
+        fieldId: FIELD_IDS.linkGroup.image,
+        entries: nextTargets,
+        execute,
+        changes,
+        note,
+        type: 'update-link-group-image-refs',
+      });
+    }
+
+    return nextTargets;
+  }
+
+  const unmatchedTargets = [...(targetItems || [])];
+  const nextTargets = [];
+
+  for (let index = 0; index < sourceItems.length; index += 1) {
+    const sourceItem = sourceItems[index];
+    const sourceUrl = normaliseUrl(sourceItem?.src || sourceItem?.imageSrc);
+    const sourceAlt = normaliseText(sourceItem?.alt || sourceItem?.imageAlt);
+    const matchedTarget = unmatchedTargets.find((candidate) =>
+      normaliseUrl(candidate?.src || candidate?.href) === sourceUrl
+      || normaliseText(candidate?.alt || candidate?.label || candidate?.title) === sourceAlt
+    ) || null;
+
+    const positionalFallback = matchedTarget
+      ? null
+      : (unmatchedTargets.length === (sourceItems.length - index) || unmatchedTargets.length === 1
+        ? unmatchedTargets[0] || null
+        : null);
+
+    const resolvedTarget = matchedTarget || positionalFallback;
+
+    if (resolvedTarget) {
+      nextTargets.push(resolvedTarget);
+      const matchedIndex = unmatchedTargets.findIndex((candidate) => candidate?.id === resolvedTarget.id);
+      if (matchedIndex >= 0) {
+        unmatchedTargets.splice(matchedIndex, 1);
+      }
+      continue;
+    }
+
+    const created = await createImageItem({
+      client,
+      parentItemId: itemId,
+      languageId,
+      source: sourceItem,
+      execute,
+      changes,
+      note: `${note} image ${index + 1}`,
+    });
+    nextTargets.push(created);
+  }
+
+  const refsChanged = nextTargets.length !== (targetItems || []).length
+    || nextTargets.some((entry, index) => entry?.id !== (targetItems || [])[index]?.id);
+
+  if (refsChanged) {
+    await syncLinkGroupRefs({
+      client,
+      itemId,
+      languageId,
+      fieldId: FIELD_IDS.linkGroup.image,
+      entries: nextTargets,
+      execute,
+      changes,
+      note,
+      type: 'update-link-group-image-refs',
+    });
+  }
+
+  return nextTargets;
+}
+
 async function ensureGroupTargets({ client, itemId, languageId, sourceItems, targetItems, execute, changes, note }) {
   const unmatchedTargets = [...(targetItems || [])];
   const nextTargets = [];
@@ -715,7 +991,9 @@ async function ensureGroupTargets({ client, itemId, languageId, sourceItems, tar
     const sourceItem = sourceItems[index];
     const urlMatch = findLinkGroupMatchByUrl(sourceItem, unmatchedTargets);
     const titleMatch = urlMatch ? null : findNestedGroupMatch(sourceItem?.title || sourceItem?.label, unmatchedTargets);
-    const fallbackTarget = urlMatch || titleMatch || unmatchedTargets[0] || null;
+    const sourceHasIdentity = Boolean(normaliseText(sourceItem?.title || sourceItem?.label))
+      || collectSourceGroupUrls(sourceItem).length > 0;
+    const fallbackTarget = urlMatch || titleMatch || (!sourceHasIdentity ? unmatchedTargets[0] || null : null);
 
     if (fallbackTarget) {
       nextTargets.push(fallbackTarget);
@@ -940,10 +1218,21 @@ async function updateLinkGroup({ client, itemId, languageId, source, target, exe
       ? [{ src: source.src || source.imageSrc, alt: source.alt || source.imageAlt }]
       : [];
 
-  for (let index = 0; index < Math.min(images.length, resolvedTarget?.images?.length || 0); index += 1) {
+  const targetImages = await ensureImageTargets({
+    client,
+    itemId,
+    languageId,
+    sourceItems: images,
+    targetItems: resolvedTarget?.images || [],
+    execute,
+    changes,
+    note,
+  });
+
+  for (let index = 0; index < images.length; index += 1) {
     await updateImageItem({
       client,
-      itemId: resolvedTarget.images[index].id,
+      itemId: targetImages[index].id,
       languageId,
       source: images[index],
       execute,
@@ -951,8 +1240,8 @@ async function updateLinkGroup({ client, itemId, languageId, source, target, exe
       note: `${note} image ${index + 1}`,
     });
   }
-  if ((images.length || 0) > (resolvedTarget?.images?.length || 0)) {
-    blocked.push({ type: 'image-overflow', itemId, note, sourceCount: images.length, targetCount: resolvedTarget?.images?.length || 0 });
+  if ((images.length || 0) > (targetImages?.length || 0)) {
+    blocked.push({ type: 'image-overflow', itemId, note, sourceCount: images.length, targetCount: targetImages?.length || 0 });
   }
 
   const detailLinks = Array.isArray(source?.promoLinks) ? source.promoLinks : [];
@@ -1177,6 +1466,47 @@ async function insertOverflowLinkGroupLinks({ client, groupItemId, languageId, c
   ]);
 }
 
+async function insertOverflowRootRichTexts({ client, rootItemId, languageId, createdIds, execute, changes, note }) {
+  if (!createdIds.length) {
+    return;
+  }
+
+  let variantState = await client.getLanguageVariant(rootItemId, languageId);
+  if (!variantState.exists && defaultLanguageId && defaultLanguageId !== languageId) {
+    variantState = await client.getLanguageVariant(rootItemId, defaultLanguageId);
+  }
+  const beforeRefs = Array.isArray(getElementRaw(variantState, FIELD_IDS.allPurpose.textsRich))
+    ? getElementRaw(variantState, FIELD_IDS.allPurpose.textsRich)
+    : [];
+  const seenIds = new Set(beforeRefs.map((entry) => entry?.id).filter(Boolean));
+  const afterRefs = [...beforeRefs];
+
+  for (const createdId of createdIds) {
+    if (!seenIds.has(createdId)) {
+      seenIds.add(createdId);
+      afterRefs.push({ id: createdId });
+    }
+  }
+
+  changes.push({
+    type: 'insert-footer-rich-text-refs',
+    rootItemId,
+    languageId,
+    createdIds,
+    beforeCount: beforeRefs.length,
+    afterCount: afterRefs.length,
+    note,
+  });
+
+  if (!execute) {
+    return;
+  }
+
+  await upsertVariantWithRetry(client, rootItemId, languageId, [
+    buildElement(FIELD_IDS.allPurpose.textsRich, afterRefs),
+  ]);
+}
+
 function recordSkippedOperation(blocked, group, operation) {
   const action = operation.action;
   if (action === 'report-only' || action === 'review-direct-value' || action === 'leave-unused-slot' || action === 'no-op') {
@@ -1343,6 +1673,24 @@ async function executeFooterOperation({ client, operation, group, languageId, ex
       return {
         kind: 'footer-utility-group-link',
         parentGroupId: utilityGroup.id,
+        createdId: created?.id || null,
+      };
+    }
+
+    if (group.sectionName === 'Footer rich text support blocks') {
+      const created = await createRichTextItem({
+        client,
+        parentItemId: group.targetItemId,
+        languageId,
+        source: operation.source,
+        execute,
+        changes,
+        note: 'Footer rich text support blocks',
+        slot: operation.slot,
+      });
+
+      return {
+        kind: 'footer-root-rich-text',
         createdId: created?.id || null,
       };
     }
@@ -1584,6 +1932,7 @@ async function executeFooterPlan({ plan, client, languageId, execute, changes, b
   const footerGroups = (plan.groups || []).filter((group) => getPlanGroupScope(group) === 'footer');
   const createdFooterTopLevelLinkIds = [];
   const createdFooterUtilityLinkIdsByParent = new Map();
+  const createdFooterRichTextIds = [];
 
   await executeScopedGroups({
     scope: 'footer',
@@ -1602,6 +1951,10 @@ async function executeFooterPlan({ plan, client, languageId, execute, changes, b
         const existing = createdFooterUtilityLinkIdsByParent.get(createdResult.parentGroupId) || [];
         existing.push(createdResult.createdId);
         createdFooterUtilityLinkIdsByParent.set(createdResult.parentGroupId, existing);
+      }
+
+      if (createdResult?.kind === 'footer-root-rich-text' && createdResult.createdId) {
+        createdFooterRichTextIds.push(createdResult.createdId);
       }
     },
   });
@@ -1647,6 +2000,30 @@ async function executeFooterPlan({ plan, client, languageId, execute, changes, b
         action: 'insert-footer-utility-link-refs',
         group: 'footer',
         section: 'Footer legal and utility links',
+        slot: null,
+        status: getErrorStatus(error),
+        reason: getErrorMessage(error) || 'Unknown error',
+      });
+    }
+  }
+
+  if (createdFooterRichTextIds.length > 0) {
+    try {
+      await insertOverflowRootRichTexts({
+        client,
+        rootItemId: plan.targets?.footer?.itemId,
+        languageId,
+        createdIds: createdFooterRichTextIds,
+        execute,
+        changes,
+        note: 'Footer rich text support blocks',
+      });
+    } catch (error) {
+      blocked.push({
+        type: 'execution-blocked',
+        action: 'insert-footer-rich-text-refs',
+        group: 'footer',
+        section: 'Footer rich text support blocks',
         slot: null,
         status: getErrorStatus(error),
         reason: getErrorMessage(error) || 'Unknown error',
