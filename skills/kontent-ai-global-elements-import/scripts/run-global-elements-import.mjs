@@ -49,6 +49,15 @@ const TYPE_IDS = {
 
 let defaultLanguageId = null;
 let knownLocalePrefixes = new Set(['master']);
+let debugTrace = [];
+
+function traceStep(stage, detail = {}) {
+  debugTrace.push({
+    at: new Date().toISOString(),
+    stage,
+    ...detail,
+  });
+}
 
 function parseArgs(argv) {
   const result = {};
@@ -383,6 +392,10 @@ function buildDryRunId(prefix, seed) {
   return `dry-run-${prefix}-${digest}`;
 }
 
+function isDryRunItemId(value) {
+  return /^dry-run-/i.test(String(value || ''));
+}
+
 function loadSystem(siteRoot) {
   const systemPath = join(siteRoot, 'kontent-ai-system.json');
   return JSON.parse(readFileSync(systemPath, 'utf8'));
@@ -398,6 +411,47 @@ function getElementRaw(variantState, elementId) {
 
 function getErrorStatus(error) {
   return error?.response?.status || error?.request?.res?.statusCode || error?.status || null;
+}
+
+function annotateError(error, context) {
+  const note = normaliseText(context);
+  if (!note) {
+    return error;
+  }
+
+  if (error?.response?.data && typeof error.response.data === 'object') {
+    const baseMessage = String(error.response.data.message || error.message || '').trim();
+    error.response.data.message = baseMessage ? `${note}: ${baseMessage}` : note;
+  }
+
+  const baseErrorMessage = String(error?.message || '').trim();
+  error.message = baseErrorMessage ? `${note}: ${baseErrorMessage}` : note;
+  return error;
+}
+
+function getFieldName(fieldId) {
+  const fieldMap = {
+    [FIELD_IDS.allPurpose.images]: 'All purpose images',
+    [FIELD_IDS.allPurpose.link]: 'All purpose link',
+    [FIELD_IDS.allPurpose.textsPlain]: 'All purpose textsPlain',
+    [FIELD_IDS.allPurpose.textsRich]: 'All purpose textsRich',
+    [FIELD_IDS.link.label]: 'Link label',
+    [FIELD_IDS.link.urlExternal]: 'Link external URL',
+    [FIELD_IDS.link.gtmName]: 'Link GTM name',
+    [FIELD_IDS.link.gtmContext]: 'Link GTM context',
+    [FIELD_IDS.linkGroup.title]: 'Link Group title',
+    [FIELD_IDS.linkGroup.detailLink]: 'Link Group detailLink refs',
+    [FIELD_IDS.linkGroup.image]: 'Link Group image refs',
+    [FIELD_IDS.linkGroup.links]: 'Link Group links refs',
+    [FIELD_IDS.linkGroup.groups]: 'Link Group groups refs',
+    [FIELD_IDS.textPlain.text]: 'Text plain text',
+    [FIELD_IDS.textRich.text]: 'Text rich text',
+    [FIELD_IDS.image.url]: 'Image URL',
+    [FIELD_IDS.image.alt]: 'Image alt',
+    [FIELD_IDS.image.title]: 'Image title',
+  };
+
+  return fieldMap[fieldId] || fieldId || 'unknown field';
 }
 
 function getErrorMessage(error) {
@@ -425,6 +479,7 @@ async function upsertVariantWithRetry(client, itemId, languageId, elements, opti
   const sourceLanguageId = Object.prototype.hasOwnProperty.call(options, 'sourceLanguageId')
     ? options.sourceLanguageId
     : (defaultLanguageId || undefined);
+  const context = options.context;
 
   for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
@@ -432,7 +487,7 @@ async function upsertVariantWithRetry(client, itemId, languageId, elements, opti
     } catch (error) {
       const message = String(error?.response?.data?.message || error?.message || '');
       if (!/published|new version/i.test(message) || attempt === 3) {
-        throw error;
+        throw annotateError(error, context);
       }
 
       client.clearVariantCache?.(itemId, languageId);
@@ -501,7 +556,12 @@ async function buildReferencedTarget(client, ref, languageId) {
     return null;
   }
 
-  const item = await client.getContentItem(refId);
+  let item;
+  try {
+    item = await client.getContentItem(refId);
+  } catch (error) {
+    throw annotateError(error, `Hydrate referenced target ${refId}`);
+  }
   if (!item?.id) {
     return null;
   }
@@ -520,29 +580,47 @@ async function buildReferencedTarget(client, ref, languageId) {
   };
 
   if (item.type?.id === TYPE_IDS.linkGroup) {
-    const variantResult = await client.getLanguageVariant(refId, languageId);
-    const fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
-      ? await client.getLanguageVariant(refId, defaultLanguageId)
-      : null;
+    let variantResult;
+    let fallbackResult;
+    try {
+      variantResult = await client.getLanguageVariant(refId, languageId);
+      fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
+        ? await client.getLanguageVariant(refId, defaultLanguageId)
+        : null;
+    } catch (error) {
+      throw annotateError(error, `Hydrate Link Group ${item.name} (${refId})`);
+    }
     const elementMap = variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {});
     target.title = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.linkGroup.title);
   }
 
   if (item.type?.id === TYPE_IDS.link) {
-    const variantResult = await client.getLanguageVariant(refId, languageId);
-    const fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
-      ? await client.getLanguageVariant(refId, defaultLanguageId)
-      : null;
+    let variantResult;
+    let fallbackResult;
+    try {
+      variantResult = await client.getLanguageVariant(refId, languageId);
+      fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
+        ? await client.getLanguageVariant(refId, defaultLanguageId)
+        : null;
+    } catch (error) {
+      throw annotateError(error, `Hydrate Link ${item.name} (${refId})`);
+    }
     const elementMap = variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {});
     target.label = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.link.label);
     target.href = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.link.urlExternal);
   }
 
   if (item.type?.id === TYPE_IDS.image) {
-    const variantResult = await client.getLanguageVariant(refId, languageId);
-    const fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
-      ? await client.getLanguageVariant(refId, defaultLanguageId)
-      : null;
+    let variantResult;
+    let fallbackResult;
+    try {
+      variantResult = await client.getLanguageVariant(refId, languageId);
+      fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
+        ? await client.getLanguageVariant(refId, defaultLanguageId)
+        : null;
+    } catch (error) {
+      throw annotateError(error, `Hydrate Image ${item.name} (${refId})`);
+    }
     const elementMap = variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {});
     target.title = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.image.title);
     target.label = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.image.alt);
@@ -572,11 +650,21 @@ async function hydrateLinkGroupTarget(client, itemId, languageId, target = {}) {
     : null;
   const elementMap = variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {});
 
+  const hydrateRefs = async (fieldId) => {
+    try {
+      return await Promise.all(
+        toReferenceArray(getElementRawValue(elementMap, fieldId)).map((ref) => buildReferencedTarget(client, ref, languageId))
+      );
+    } catch (error) {
+      throw annotateError(error, `Hydrate ${target?.name || itemId} -> ${getFieldName(fieldId)}`);
+    }
+  };
+
   const [detailLinks, links, images, groups] = await Promise.all([
-    Promise.all(toReferenceArray(getElementRawValue(elementMap, FIELD_IDS.linkGroup.detailLink)).map((ref) => buildReferencedTarget(client, ref, languageId))),
-    Promise.all(toReferenceArray(getElementRawValue(elementMap, FIELD_IDS.linkGroup.links)).map((ref) => buildReferencedTarget(client, ref, languageId))),
-    Promise.all(toReferenceArray(getElementRawValue(elementMap, FIELD_IDS.linkGroup.image)).map((ref) => buildReferencedTarget(client, ref, languageId))),
-    Promise.all(toReferenceArray(getElementRawValue(elementMap, FIELD_IDS.linkGroup.groups)).map((ref) => buildReferencedTarget(client, ref, languageId))),
+    hydrateRefs(FIELD_IDS.linkGroup.detailLink),
+    hydrateRefs(FIELD_IDS.linkGroup.links),
+    hydrateRefs(FIELD_IDS.linkGroup.image),
+    hydrateRefs(FIELD_IDS.linkGroup.groups),
   ]);
 
   return {
@@ -592,6 +680,10 @@ async function hydrateLinkGroupTarget(client, itemId, languageId, target = {}) {
 }
 
 async function updateTextItem({ client, itemId, languageId, source, target, execute, changes, note }) {
+  if (!execute && isDryRunItemId(itemId)) {
+    return;
+  }
+
   const fieldId = target?.type === 'Text - rich' ? FIELD_IDS.textRich.text : FIELD_IDS.textPlain.text;
   const textValue = target?.type === 'Text - rich'
     ? buildRichTextHtml(source)
@@ -612,10 +704,16 @@ async function updateTextItem({ client, itemId, languageId, source, target, exec
     return;
   }
 
-  await upsertVariantWithRetry(client, itemId, languageId, [buildElement(fieldId, textValue)]);
+  await upsertVariantWithRetry(client, itemId, languageId, [buildElement(fieldId, textValue)], {
+    context: `${note} -> ${getFieldName(fieldId)}`,
+  });
 }
 
 async function updateLinkItem({ client, itemId, languageId, source, execute, changes, note, sourceLanguageId }) {
+  if (!execute && isDryRunItemId(itemId)) {
+    return;
+  }
+
   const label = normaliseText(source?.label);
   const href = toAbsoluteForexUrl(source?.href);
   const gtmName = normaliseText(source?.gtmName);
@@ -646,10 +744,17 @@ async function updateLinkItem({ client, itemId, languageId, source, execute, cha
     return;
   }
 
-  await upsertVariantWithRetry(client, itemId, languageId, elements, { sourceLanguageId });
+  await upsertVariantWithRetry(client, itemId, languageId, elements, {
+    sourceLanguageId,
+    context: `${note} -> Link fields`,
+  });
 }
 
 async function updateImageItem({ client, itemId, languageId, source, execute, changes, note }) {
+  if (!execute && isDryRunItemId(itemId)) {
+    return;
+  }
+
   const imageUrl = toAbsoluteForexUrl(source?.src || source?.imageSrc);
   const imageAlt = normaliseText(source?.alt || source?.imageAlt);
   const writeLanguageId = defaultLanguageId || languageId;
@@ -685,6 +790,7 @@ async function updateImageItem({ client, itemId, languageId, source, execute, ch
 
   await upsertVariantWithRetry(client, itemId, writeLanguageId, elements, {
     sourceLanguageId: writeLanguageId === defaultLanguageId ? null : defaultLanguageId || undefined,
+    context: `${note} -> Image fields`,
   });
 }
 
@@ -826,6 +932,7 @@ async function createLinkGroupItem({ client, parentItemId, languageId, source, e
     buildElement(FIELD_IDS.linkGroup.title, title),
   ], {
     sourceLanguageId: existingItem ? undefined : null,
+    context: `${note} -> ${getFieldName(FIELD_IDS.linkGroup.title)}`,
   });
 
   return {
@@ -895,7 +1002,9 @@ async function syncLinkGroupRefs({ client, itemId, languageId, fieldId, entries,
 
   await upsertVariantWithRetry(client, itemId, languageId, [
     buildElement(fieldId, entries.map((entry) => ({ id: entry.id }))),
-  ]);
+  ], {
+    context: `${note} -> ${getFieldName(fieldId)}`,
+  });
 }
 
 async function ensureLinkTargets({ client, itemId, languageId, sourceItems, targetItems, execute, changes, note, fieldId, refType }) {
@@ -1109,11 +1218,18 @@ async function ensureGroupTargets({ client, itemId, languageId, sourceItems, tar
 }
 
 async function updateMegamenuTemplateGroup({ client, itemId, languageId, source, target, execute, changes, blocked, note }) {
+  traceStep('megamenu:start', { note, itemId, title: normaliseText(source?.title), execute });
   const title = normaliseText(source?.title);
   if (title && normaliseText(target?.title) !== title) {
     changes.push({ type: 'update-link-group', itemId, languageId, note, title });
     if (execute) {
-      await upsertVariantWithRetry(client, itemId, languageId, [buildElement(FIELD_IDS.linkGroup.title, title)]);
+      try {
+        await upsertVariantWithRetry(client, itemId, languageId, [buildElement(FIELD_IDS.linkGroup.title, title)], {
+          context: `${note} -> ${getFieldName(FIELD_IDS.linkGroup.title)}`,
+        });
+      } catch (error) {
+        throw annotateError(error, `${note} -> update megamenu title`);
+      }
     }
   }
 
@@ -1131,17 +1247,24 @@ async function updateMegamenuTemplateGroup({ client, itemId, languageId, source,
   const subgroupTitleLinkCandidates = explicitIconLinks.length > 0 ? explicitIconLinks : fallbackIconLinks;
 
   if (iconGroup) {
-    await updateLinkGroup({
-      client,
-      itemId: iconGroup.id,
-      languageId,
-      source: { title: iconGroup.title || '', links: fallbackIconLinks },
-      target: iconGroup,
-      execute,
-      changes,
-      blocked,
-      note: `${note} icon links`,
-    });
+    traceStep('megamenu:icon-group:start', { note, itemId: iconGroup.id });
+    try {
+      await updateLinkGroup({
+        client,
+        itemId: iconGroup.id,
+        languageId,
+        source: { title: iconGroup.title || '', links: fallbackIconLinks },
+        target: iconGroup,
+        execute,
+        changes,
+        blocked,
+        note: `${note} icon links`,
+      });
+      traceStep('megamenu:icon-group:done', { note, itemId: iconGroup.id });
+    } catch (error) {
+      traceStep('megamenu:icon-group:error', { note, itemId: iconGroup.id, error: getErrorMessage(error) || error.message || 'Unknown error' });
+      throw annotateError(error, `${note} -> icon links group`);
+    }
   } else if (fallbackIconLinks.length > 0) {
     blocked.push({ type: 'group-overflow', itemId, note: `${note} icon links`, sourceCount: fallbackIconLinks.length, targetCount: 0 });
   }
@@ -1189,57 +1312,93 @@ async function updateMegamenuTemplateGroup({ client, itemId, languageId, source,
     || nextTemplateGroups.some((entry, index) => entry?.id !== templateGroups[index]?.id);
 
   if (templateGroupRefsChanged) {
-    await syncLinkGroupRefs({
-      client,
-      itemId,
-      languageId,
-      fieldId: FIELD_IDS.linkGroup.groups,
-      entries: nextTemplateGroups,
-      execute,
-      changes,
-      note,
-      type: 'update-link-group-group-refs',
-    });
+    traceStep('megamenu:template-group-refs:start', { note, itemId, count: nextTemplateGroups.length });
+    try {
+      await syncLinkGroupRefs({
+        client,
+        itemId,
+        languageId,
+        fieldId: FIELD_IDS.linkGroup.groups,
+        entries: nextTemplateGroups,
+        execute,
+        changes,
+        note,
+        type: 'update-link-group-group-refs',
+      });
+      traceStep('megamenu:template-group-refs:done', { note, itemId, count: nextTemplateGroups.length });
+    } catch (error) {
+      traceStep('megamenu:template-group-refs:error', { note, itemId, error: getErrorMessage(error) || error.message || 'Unknown error' });
+      throw annotateError(error, `${note} -> template group refs`);
+    }
   }
 
   for (let index = 0; index < sourceSubgroups.length; index += 1) {
     const subgroupSource = source.subgroups[index] || {};
     const titleLinkMatch = findTitleLinkMatch(subgroupSource.title, subgroupTitleLinkCandidates);
-    await updateLinkGroup({
-      client,
-      itemId: ensuredNestedGroups[index].id,
-      languageId,
-      source: {
-        ...subgroupSource,
-        promoLinks: titleLinkMatch ? [titleLinkMatch] : (Array.isArray(subgroupSource?.promoLinks) ? subgroupSource.promoLinks : []),
-      },
-      target: ensuredNestedGroups[index],
-      execute,
-      changes,
-      blocked,
-      note: `${note} nested column ${index + 1}`,
-    });
+    traceStep('megamenu:nested-column:start', { note, itemId: ensuredNestedGroups[index]?.id || null, index: index + 1, title: normaliseText(subgroupSource?.title) });
+    try {
+      await updateLinkGroup({
+        client,
+        itemId: ensuredNestedGroups[index].id,
+        languageId,
+        source: {
+          ...subgroupSource,
+          promoLinks: titleLinkMatch ? [titleLinkMatch] : (Array.isArray(subgroupSource?.promoLinks) ? subgroupSource.promoLinks : []),
+        },
+        target: ensuredNestedGroups[index],
+        execute,
+        changes,
+        blocked,
+        note: `${note} nested column ${index + 1}`,
+      });
+      traceStep('megamenu:nested-column:done', { note, itemId: ensuredNestedGroups[index]?.id || null, index: index + 1 });
+    } catch (error) {
+      traceStep('megamenu:nested-column:error', { note, itemId: ensuredNestedGroups[index]?.id || null, index: index + 1, error: getErrorMessage(error) || error.message || 'Unknown error' });
+      throw annotateError(error, `${note} -> nested column ${index + 1}`);
+    }
   }
 
   if (promoGroup) {
-    await updateLinkGroup({
-      client,
-      itemId: promoGroup.id,
-      languageId,
-      source: { title: promoGroup.title || '', promoLinks },
-      target: promoGroup,
-      execute,
-      changes,
-      blocked,
-      note: `${note} promo links`,
-    });
+    traceStep('megamenu:promo-group:start', { note, itemId: promoGroup.id, count: promoLinks.length });
+    try {
+      await updateLinkGroup({
+        client,
+        itemId: promoGroup.id,
+        languageId,
+        source: { title: promoGroup.title || '', promoLinks },
+        target: promoGroup,
+        execute,
+        changes,
+        blocked,
+        note: `${note} promo links`,
+      });
+      traceStep('megamenu:promo-group:done', { note, itemId: promoGroup.id, count: promoLinks.length });
+    } catch (error) {
+      traceStep('megamenu:promo-group:error', { note, itemId: promoGroup.id, error: getErrorMessage(error) || error.message || 'Unknown error' });
+      throw annotateError(error, `${note} -> promo links group`);
+    }
   } else if (promoLinks.length > 0) {
     blocked.push({ type: 'detail-link-overflow', itemId, note: `${note} promo links`, sourceCount: promoLinks.length, targetCount: 0 });
   }
 }
 
 async function updateLinkGroup({ client, itemId, languageId, source, target, execute, changes, blocked, note }) {
-  const resolvedTarget = await hydrateLinkGroupTarget(client, itemId, languageId, target);
+  traceStep('link-group:start', { note, itemId, execute, title: normaliseText(source?.title || source?.label) });
+  let resolvedTarget;
+  try {
+    resolvedTarget = await hydrateLinkGroupTarget(client, itemId, languageId, target);
+    traceStep('link-group:hydrate:done', {
+      note,
+      itemId,
+      detailLinks: Array.isArray(resolvedTarget?.detailLinks) ? resolvedTarget.detailLinks.length : 0,
+      links: Array.isArray(resolvedTarget?.links) ? resolvedTarget.links.length : 0,
+      images: Array.isArray(resolvedTarget?.images) ? resolvedTarget.images.length : 0,
+      groups: Array.isArray(resolvedTarget?.groups) ? resolvedTarget.groups.length : 0,
+    });
+  } catch (error) {
+    traceStep('link-group:hydrate:error', { note, itemId, error: getErrorMessage(error) || error.message || 'Unknown error' });
+    throw annotateError(error, `${note} -> hydrate target`);
+  }
   const isLeafSourceGroup = !Array.isArray(source?.subgroups) && !Array.isArray(source?.iconLinks);
   if (resolvedTarget?.groups?.length && isLeafSourceGroup) {
     const matchedGroup = findNestedGroupMatch(source?.title, resolvedTarget.groups);
@@ -1278,7 +1437,13 @@ async function updateLinkGroup({ client, itemId, languageId, source, target, exe
   if (title !== null && normaliseText(resolvedTarget?.title) !== title) {
     changes.push({ type: 'update-link-group', itemId, languageId, note, title });
     if (execute) {
-      await upsertVariantWithRetry(client, itemId, languageId, [buildElement(FIELD_IDS.linkGroup.title, title)]);
+      try {
+        await upsertVariantWithRetry(client, itemId, languageId, [buildElement(FIELD_IDS.linkGroup.title, title)], {
+          context: `${note} -> ${getFieldName(FIELD_IDS.linkGroup.title)}`,
+        });
+      } catch (error) {
+        throw annotateError(error, `${note} -> update title`);
+      }
     }
   }
 
@@ -1288,45 +1453,65 @@ async function updateLinkGroup({ client, itemId, languageId, source, target, exe
       ? [{ src: source.src || source.imageSrc, alt: source.alt || source.imageAlt }]
       : [];
 
-  const targetImages = await ensureImageTargets({
-    client,
-    itemId,
-    languageId,
-    sourceItems: images,
-    targetItems: resolvedTarget?.images || [],
-    execute,
-    changes,
-    note,
-  });
-
-  for (let index = 0; index < images.length; index += 1) {
-    await updateImageItem({
+  let targetImages;
+  try {
+    traceStep('link-group:image-refs:start', { note, itemId, count: images.length });
+    targetImages = await ensureImageTargets({
       client,
-      itemId: targetImages[index].id,
+      itemId,
       languageId,
-      source: images[index],
+      sourceItems: images,
+      targetItems: resolvedTarget?.images || [],
       execute,
       changes,
-      note: `${note} image ${index + 1}`,
+      note,
     });
+    traceStep('link-group:image-refs:done', { note, itemId, count: targetImages.length });
+  } catch (error) {
+    traceStep('link-group:image-refs:error', { note, itemId, error: getErrorMessage(error) || error.message || 'Unknown error' });
+    throw annotateError(error, `${note} -> image refs`);
+  }
+
+  for (let index = 0; index < images.length; index += 1) {
+    try {
+      await updateImageItem({
+        client,
+        itemId: targetImages[index].id,
+        languageId,
+        source: images[index],
+        execute,
+        changes,
+        note: `${note} image ${index + 1}`,
+      });
+    } catch (error) {
+      throw annotateError(error, `${note} -> image ${index + 1}`);
+    }
   }
   if ((images.length || 0) > (targetImages?.length || 0)) {
     blocked.push({ type: 'image-overflow', itemId, note, sourceCount: images.length, targetCount: targetImages?.length || 0 });
   }
 
   const detailLinks = Array.isArray(source?.promoLinks) ? source.promoLinks : [];
-  const targetDetailLinks = await ensureLinkTargets({
-    client,
-    itemId,
-    languageId,
-    sourceItems: detailLinks,
-    targetItems: resolvedTarget?.detailLinks || [],
-    execute,
-    changes,
-    note,
-    fieldId: FIELD_IDS.linkGroup.detailLink,
-    refType: 'detail-link',
-  });
+  let targetDetailLinks;
+  try {
+    traceStep('link-group:detail-link-refs:start', { note, itemId, count: detailLinks.length });
+    targetDetailLinks = await ensureLinkTargets({
+      client,
+      itemId,
+      languageId,
+      sourceItems: detailLinks,
+      targetItems: resolvedTarget?.detailLinks || [],
+      execute,
+      changes,
+      note,
+      fieldId: FIELD_IDS.linkGroup.detailLink,
+      refType: 'detail-link',
+    });
+    traceStep('link-group:detail-link-refs:done', { note, itemId, count: targetDetailLinks.length });
+  } catch (error) {
+    traceStep('link-group:detail-link-refs:error', { note, itemId, error: getErrorMessage(error) || error.message || 'Unknown error' });
+    throw annotateError(error, `${note} -> detail link refs`);
+  }
   for (let index = 0; index < detailLinks.length; index += 1) {
     await updateLinkItem({
       client,
@@ -1340,28 +1525,43 @@ async function updateLinkGroup({ client, itemId, languageId, source, target, exe
   }
 
   const links = Array.isArray(source?.links) ? source.links : [];
-  const targetLinks = await ensureLinkTargets({
-    client,
-    itemId,
-    languageId,
-    sourceItems: links,
-    targetItems: resolvedTarget?.links || [],
-    execute,
-    changes,
-    note,
-    fieldId: FIELD_IDS.linkGroup.links,
-    refType: 'link',
-  });
-  for (let index = 0; index < links.length; index += 1) {
-    await updateLinkItem({
+  let targetLinks;
+  try {
+    traceStep('link-group:link-refs:start', { note, itemId, count: links.length });
+    targetLinks = await ensureLinkTargets({
       client,
-      itemId: targetLinks[index].id,
+      itemId,
       languageId,
-      source: links[index],
+      sourceItems: links,
+      targetItems: resolvedTarget?.links || [],
       execute,
       changes,
-      note: `${note} link ${index + 1}`,
+      note,
+      fieldId: FIELD_IDS.linkGroup.links,
+      refType: 'link',
     });
+    traceStep('link-group:link-refs:done', { note, itemId, count: targetLinks.length });
+  } catch (error) {
+    traceStep('link-group:link-refs:error', { note, itemId, error: getErrorMessage(error) || error.message || 'Unknown error' });
+    throw annotateError(error, `${note} -> link refs`);
+  }
+  for (let index = 0; index < links.length; index += 1) {
+    try {
+      traceStep('link-group:link-update:start', { note, itemId: targetLinks[index].id, index: index + 1, label: normaliseText(links[index]?.label) });
+      await updateLinkItem({
+        client,
+        itemId: targetLinks[index].id,
+        languageId,
+        source: links[index],
+        execute,
+        changes,
+        note: `${note} link ${index + 1}`,
+      });
+      traceStep('link-group:link-update:done', { note, itemId: targetLinks[index].id, index: index + 1, label: normaliseText(links[index]?.label) });
+    } catch (error) {
+      traceStep('link-group:link-update:error', { note, itemId: targetLinks[index]?.id || null, index: index + 1, label: normaliseText(links[index]?.label), error: getErrorMessage(error) || error.message || 'Unknown error' });
+      throw annotateError(error, `${note} -> link ${index + 1}`);
+    }
   }
 
   const groups = (Array.isArray(source?.subgroups) ? source.subgroups : []).filter(hasRenderableGroupContent);
@@ -1862,15 +2062,9 @@ function normaliseHeaderOrderedLinkOperations(group) {
 
 function normaliseHeaderLogoOperations(group) {
   const operations = Array.isArray(group?.operations) ? group.operations : [];
-  const primaryLogoSource = operations.find((operation) => operation?.source?.src || operation?.source?.imageSrc)?.source || null;
 
   return operations.map((operation) => {
-    const targetName = operation?.target?.name || '';
-    if (/^Header logo - FOREX\.com by StoneX white$/i.test(targetName) && primaryLogoSource) {
-      return cloneOperationWith({ action: 'update-existing-slot', source: primaryLogoSource }, operation);
-    }
-
-    return operation;
+    return cloneOperationWith({ action: 'leave-unused-slot', source: null }, operation);
   });
 }
 
@@ -1886,7 +2080,7 @@ function normalisePlanGroup(group) {
     };
   }
 
-  if (group.sectionName === 'Header logo groups') {
+  if (group.sectionName === 'Header logo groups' || group.sectionName === 'Header logos') {
     return {
       ...group,
       operations: normaliseHeaderLogoOperations(group),
@@ -2145,6 +2339,7 @@ async function ensureRootVariant({ client, itemId, languageId, execute, changes,
 }
 
 async function main() {
+  debugTrace = [];
   const args = parseArgs(process.argv.slice(2));
   const siteRoot = resolve(ensureArg(args['site-root'], 'site-root'));
   const localeCode = ensureArg(args.locale, 'locale');
@@ -2236,13 +2431,24 @@ async function main() {
     blocked,
   };
 
+  const traceLog = {
+    generatedAt: log.generatedAt,
+    mode: log.mode,
+    scope: log.scope,
+    locale: log.locale,
+    planFile: log.planFile,
+    trace: debugTrace,
+  };
+
   const outputDir = dirname(planPath);
   if (!existsSync(outputDir)) {
     mkdirSync(outputDir, { recursive: true });
   }
   const scopeSuffix = scope === 'all' ? '' : `-${scope}`;
   const outputPath = join(outputDir, `global-elements-about-us${scopeSuffix}-${execute ? 'execution' : 'dry-run'}.json`);
+  const tracePath = join(outputDir, `global-elements-about-us${scopeSuffix}-${execute ? 'execution' : 'dry-run'}-trace.json`);
   writeFileSync(outputPath, JSON.stringify(log, null, 2), 'utf8');
+  writeFileSync(tracePath, JSON.stringify(traceLog, null, 2), 'utf8');
 
   console.log(`Global elements import ${execute ? 'execution' : 'dry-run'} written to ${outputPath}`);
   console.log(`changes=${changes.length} blocked=${blocked.length}`);

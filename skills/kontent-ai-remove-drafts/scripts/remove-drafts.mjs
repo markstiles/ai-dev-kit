@@ -110,6 +110,7 @@ function parseArgs(argv) {
   const options = {
     execute: false,
     allowDelete: false,
+    useServerSideWorkflowFilter: false,
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -117,6 +118,9 @@ function parseArgs(argv) {
     switch (arg) {
       case '--site-root':
         options.siteRoot = argv[++index];
+        break;
+      case '--plan-file':
+        options.planFile = argv[++index];
         break;
       case '--collection':
         options.collection = argv[++index];
@@ -154,6 +158,9 @@ function parseArgs(argv) {
       case '--allow-delete':
         options.allowDelete = true;
         break;
+      case '--use-server-side-workflow-filter':
+        options.useServerSideWorkflowFilter = true;
+        break;
       case '--help':
       case '-h':
         options.help = true;
@@ -176,6 +183,14 @@ function assertOptions(options) {
 
   if (!options.siteRoot) {
     throw new Error('Missing required option: --site-root');
+  }
+
+  if (options.planFile) {
+    if (options.execute && !options.allowDelete) {
+      throw new Error('Live execution requires --allow-delete flag for safety.');
+    }
+
+    return;
   }
 
   if (!options.locale) {
@@ -246,6 +261,19 @@ function loadSystemConfig(siteRoot) {
     return JSON.parse(readFileSync(systemPath, 'utf8'));
   } catch (error) {
     throw new Error(`Failed to parse ${systemPath}: ${error.message}`);
+  }
+}
+
+function loadPlanFile(planFilePath) {
+  const resolvedPlanPath = resolve(planFilePath);
+  if (!existsSync(resolvedPlanPath)) {
+    throw new Error(`Plan file not found: ${resolvedPlanPath}`);
+  }
+
+  try {
+    return JSON.parse(readFileSync(resolvedPlanPath, 'utf8'));
+  } catch (error) {
+    throw new Error(`Failed to parse ${resolvedPlanPath}: ${error.message}`);
   }
 }
 
@@ -398,6 +426,99 @@ async function main() {
 
   const outputDir = resolve(options.outputDir || join(siteRoot, 'draft-cleanup'));
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+
+  if (options.planFile) {
+    const plan = loadPlanFile(options.planFile);
+    const operations = plan.operations || [];
+
+    if (!Array.isArray(operations) || operations.length === 0) {
+      throw new Error('Plan file does not contain any operations to execute.');
+    }
+
+    console.log(`Loaded ${operations.length} operations from plan file.`);
+
+    if (!options.execute) {
+      console.log('Plan file loaded. Use --execute --allow-delete to perform the removal.');
+      return;
+    }
+
+    console.log('\n--- Executing From Plan File ---');
+    const results = {
+      executed: [],
+      failed: [],
+      skipped: [],
+    };
+
+    for (let i = 0; i < operations.length; i++) {
+      const op = operations[i];
+      process.stdout.write(`\r  Executing ${i + 1}/${operations.length}: ${op.type}...`);
+
+      try {
+        if (op.type === 'delete-language-variant') {
+          await client
+            .deleteLanguageVariant()
+            .byItemId(op.itemId)
+            .byLanguageId(op.languageId)
+            .toPromise();
+
+          results.executed.push({
+            ...op,
+            status: 'success',
+            executedAt: new Date().toISOString(),
+          });
+        } else {
+          results.skipped.push({
+            ...op,
+            status: 'skipped',
+            reason: `Unknown operation type: ${op.type}`,
+          });
+        }
+      } catch (error) {
+        results.failed.push({
+          ...op,
+          status: 'failed',
+          error: error.message,
+          failedAt: new Date().toISOString(),
+        });
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    console.log('');
+
+    const changeLog = {
+      executedAt: new Date().toISOString(),
+      sourcePlanFile: resolve(options.planFile),
+      filters: plan.filters || null,
+      results: {
+        totalOperations: operations.length,
+        executed: results.executed.length,
+        failed: results.failed.length,
+        skipped: results.skipped.length,
+      },
+      operations: {
+        executed: results.executed,
+        failed: results.failed,
+        skipped: results.skipped,
+      },
+    };
+    writeJson(outputDir, `draft-removal-change-log-${timestamp}.json`, changeLog);
+
+    console.log('\n--- Execution Results ---');
+    console.log(`  Executed: ${results.executed.length}`);
+    console.log(`  Failed: ${results.failed.length}`);
+    console.log(`  Skipped: ${results.skipped.length}`);
+
+    if (results.failed.length > 0) {
+      console.log('\nFailed operations:');
+      for (const fail of results.failed) {
+        console.log(`  - ${fail.itemName} (${fail.itemId}): ${fail.error}`);
+      }
+    }
+
+    return;
+  }
+
   const startDate = parseDateInput(options.startDate, false);
   const endDate = parseDateInput(options.endDate, true);
   const workflowFilter = options.workflowStepId
@@ -425,9 +546,17 @@ async function main() {
     console.log(`  Resolved collection '${options.collection}' to ID: ${targetCollectionId}`);
   }
 
-  const useFastFilter = Boolean(targetCollectionId && workflowFilter && !options.itemIds);
+  const useFastFilter = Boolean(
+    options.useServerSideWorkflowFilter
+    && targetCollectionId
+    && workflowFilter
+    && !options.itemIds
+  );
   if (useFastFilter) {
     console.log(`  Using fast server-side filter with workflow ${workflowFilter.workflowId} step ${workflowFilter.stepId}`);
+  } else if (workflowFilter) {
+    console.log('  Workflow step provided, but server-side workflow filtering is disabled by default.');
+    console.log('  Candidate collection will use locale/date scope first, then classify items by published fallback.');
   }
 
   // 2. Get workflows to identify draft vs published steps

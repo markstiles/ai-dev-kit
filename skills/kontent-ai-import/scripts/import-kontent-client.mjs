@@ -21,6 +21,31 @@ function findPackageRoot(startDir) {
   }
 }
 
+function canResolvePackage(requireFn, packageName) {
+  try {
+    requireFn.resolve(packageName);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveWorkspaceRequire(siteDir) {
+  const candidateRoots = [...new Set([
+    findPackageRoot(siteDir),
+    findPackageRoot(process.cwd()),
+  ].filter(Boolean))];
+
+  for (const root of candidateRoots) {
+    const requireFromRoot = createRequire(join(root, 'package.json'));
+    if (canResolvePackage(requireFromRoot, '@kontent-ai/management-sdk') && canResolvePackage(requireFromRoot, '@kontent-ai/core-sdk')) {
+      return requireFromRoot;
+    }
+  }
+
+  return createRequire(join(candidateRoots[0] || process.cwd(), 'package.json'));
+}
+
 function isNotFound(error) {
   const status = error?.response?.status || error?.request?.res?.statusCode || error?.statusCode || error?.status;
   const text = [
@@ -130,8 +155,7 @@ function toElementMap(variant) {
 }
 
 export function createKontentImportClient({ siteDir, environmentId, apiKey }) {
-  const packageRoot = findPackageRoot(siteDir);
-  const workspaceRequire = createRequire(join(packageRoot, 'package.json'));
+  const workspaceRequire = resolveWorkspaceRequire(siteDir);
   const { createManagementClient } = workspaceRequire('@kontent-ai/management-sdk');
   const { HttpService } = workspaceRequire('@kontent-ai/core-sdk');
 

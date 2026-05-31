@@ -1749,10 +1749,19 @@ function buildHeaderFieldAwareGroups({ mapping, $, headerTarget, localeCode }) {
   ];
 
   for (const result of headerOrderedGroups) {
+    const operationGroup = createOperationGroup('header', result.label, result);
+    if (result.label === 'Header logos') {
+      operationGroup.operations = operationGroup.operations.map((operation) => ({
+        ...operation,
+        action: 'leave-unused-slot',
+        source: null,
+      }));
+    }
+
     groups.push({
       groupName: `header-${slugifyValue(result.label)}`,
       targetItemId: mapping.targets.header.itemId,
-      ...createOperationGroup('header', result.label, result),
+      ...operationGroup,
     });
   }
 
@@ -2281,18 +2290,7 @@ export async function collectGlobalElementsAnalysis(options = {}) {
     'Utilities'
   );
 
-  const headerDirect = [
-    directComparison(
-      'Risk disclaimer desktop',
-      $('#header .warning-banner .field-bannercaptiondesktop').html(),
-      headerTarget.disclaimers.find((item) => item.type === 'Text - rich')?.text
-    ),
-    directComparison(
-      'Risk disclaimer mobile',
-      $('#header .warning-banner .field-bannercaptionmobile').text(),
-      headerTarget.disclaimers.find((item) => item.type === 'Text - plain')?.text
-    ),
-  ];
+  const headerDirect = [];
 
   const headerOrdered = [
     orderedComparison(
