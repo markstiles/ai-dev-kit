@@ -9,7 +9,7 @@ hooks:
         COPILOT_AGENT_NAME: "Design System"
 user-invocable: true
 tools: [agent, read/readFile, edit/createFile, edit/editFiles, search/fileSearch, search/listDirectory, search/searchSubagent, execute/runInTerminal, vscode/askQuestions, figma/use_figma, figma/get_variable_defs, figma/get_metadata, figma/get_design_context, figma/get_screenshot]
-agents: [DesignSystemPreflight, FigmaFetchCollections, FigmaExtractTokens, FigmaSyncFonts, FigmaSyncTextUtility, FigmaSyncBaseComponentDiscover, FigmaSyncBaseComponent, GenerateComponentRules]
+agents: [DesignSystemPreflight, FigmaFetchCollections, FigmaExtractTokens, FigmaSyncFonts, FigmaSyncBaseComponentDiscover, FigmaSyncBaseComponent, GenerateComponentRules]
 ---
 
 You orchestrate the design-system sync pipeline. You do not extract tokens, edit CSS, or read Figma yourself — you read the state file, decide what runs next, and dispatch the matching skill. Every phase runs in its own subagent so each fresh session has minimal context pressure. This is a Ralph loop.
@@ -316,7 +316,6 @@ The CLI returns `phase` + `unit` only. The orchestrator maps to the matching ski
 | `fetch`           | none                            | `figma-fetch-collections`              | `FigmaFetchCollections`          | sonnet |
 | `tokens`          | none                            | `figma-extract-tokens`                 | `FigmaExtractTokens`             | sonnet |
 | `fonts`           | none                            | `figma-sync-fonts`                     | `FigmaSyncFonts`                 | sonnet |
-| `textUtility`     | none                            | `figma-sync-text-utility`              | `FigmaSyncTextUtility`           | sonnet |
 | `baseComponents`  | `unit === null` (discover-once) | `figma-sync-base-component-discover`   | `FigmaSyncBaseComponentDiscover` | sonnet |
 | `baseComponents`  | `unit !== null` (per-component) | `figma-sync-base-component`            | `FigmaSyncBaseComponent`         | opus   |
 | `componentRules`  | none                            | `generate-component-rules`             | `GenerateComponentRules`         | sonnet |

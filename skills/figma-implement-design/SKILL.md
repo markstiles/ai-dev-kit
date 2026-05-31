@@ -205,7 +205,7 @@ Translate the Figma output into VXA component patterns. The MCP output is a refe
 
 **VXA translation rules:**
 
-- **Typography:** Replace all Figma `text-*` classes with `text-vxa-*` utilities. Never use bare Tailwind `text-sm`, `text-xl`, etc. The VXA utilities include responsive adjustments at `md:` and `xl:` — do not stack manual breakpoint overrides.
+- **Typography:** Replace all Figma `text-*` classes with the project's typography utility classes listed in `typography.instructions.md`. Never use bare Tailwind `text-sm`, `text-xl`, etc. The project's typography utilities are fluid (clamp-based) — do not stack manual breakpoint overrides. Not all typography classes include a line-height; check the generated docs before assuming one is present.
 - **Colors:** Use `getColorClassNamesCva(colorScheme)` for themed sections. Map Figma color values to VXA semantic tokens (`bg-primary`, `text-primary-foreground`), not raw hex or Tailwind palette classes.
 - **Layout:** Add `@container` to all section root elements. Use `max-w-480` (full-width), `max-w-300` (content), `max-w-226` (narrow) for width constraints.
 - **Border radius:** Always use `rounded-default` — never `rounded-lg` or arbitrary values.
@@ -225,7 +225,7 @@ Before finalizing the variant markup, verify every Tailwind utility you plan to 
 
 1. **Collect referenced token names** from the markup you've drafted. Examples:
    - `bg-primary-soft` → expects `--color-primary-soft` in `inline.css`
-   - `text-vxa-display` → expects `--font-size-display` in `inline.css`
+   - `text-{name}-display` → expects `--font-size-display` in `inline.css`
    - `rounded-card` → expects `--radius-card` in `inline.css`
 2. **Verify each name** exists in `headapps/nextjs-content-sdk/src/styles/themes/inline.css`. Use `grep_search` with the exact `--{prefix}-{name}:` pattern.
 3. **For any missing names**, also check the design context response from Step 2 — does Figma bind a variable for that property on this node?
@@ -342,7 +342,7 @@ Register each new component in `src/lib/component-map.ts`.
 ### Design System Integration
 
 - Map Figma colors to VXA semantic tokens: `bg-primary`, `text-foreground`, `bg-accent`, etc.
-- Map Figma font sizes to `text-vxa-*` classes (not Tailwind defaults)
+- Map Figma font sizes to the project's typography classes from `typography.instructions.md` (not Tailwind defaults)
 - Map Figma spacing to Tailwind's numeric scale (`p-4`, `gap-6`, `m-8`)
 - Map Figma border radius to `rounded-default` (not `rounded-lg` or `rounded-[8px]`)
 - When a matching VXA component exists (`ButtonBase`, `ImageWrapper`, `SitecoreLink`), use it
@@ -366,7 +366,7 @@ User says: "Implement this Figma hero: https://figma.com/design/kL9xQn2VwM8pYrTb
 2. Run `get_design_context(fileKey="kL9xQn2VwM8pYrTb4ZcHjF", nodeId="42-15")`
 3. Run `get_screenshot(fileKey="kL9xQn2VwM8pYrTb4ZcHjF", nodeId="42-15")` for visual reference
 4. Download any hero images from the assets endpoint
-5. Map Figma tokens: heading → `text-vxa-8xl font-semibold`, body → `text-vxa-lg`, CTA → `<ButtonBase>`
+5. Map Figma tokens: heading → typography class from `typography.instructions.md` + `font-semibold`, body → typography class, CTA → `<ButtonBase>`
 6. Create 5-file VXA component set: `Hero.props.ts`, `Hero.tsx`, `variants/HeroDefault.tsx`, `Hero.mock.tsx`, `Hero.stories.tsx`
 7. Use `@container` on section root, `getColorClassNamesCva(colorScheme)` for themed background
 8. Register in `component-map.ts`
@@ -384,7 +384,7 @@ User says: "Build this card grid: https://figma.com/design/pR8mNv5KqXzGwY2JtCfL4
 2. Run `get_metadata` to understand the grid structure (section wrapper + individual cards)
 3. Run `get_design_context` for the section and a sample card separately
 4. Run `get_screenshot` for the full section
-5. Map: section heading → `<Text>` + `text-vxa-3xl`, cards → `bg-card text-card-foreground rounded-default`, images → `<ImageWrapper>`
+5. Map: section heading → `<Text>` + typography class from `typography.instructions.md`, cards → `bg-card text-card-foreground rounded-default`, images → `<ImageWrapper>`
 6. Use `@container` for responsive grid column count
 7. Gate optional fields: `{(!!fields.description?.value || isPageEditing) && ...}`
 8. Create full VXA component set, register in `component-map.ts`

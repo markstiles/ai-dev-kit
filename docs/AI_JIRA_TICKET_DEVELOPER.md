@@ -190,7 +190,7 @@ For page and enumeration tickets, the corresponding Sitecore items are created a
 
 These non-negotiables apply to everything generated:
 
-**Typography** — `text-vxa-xs` through `text-vxa-10xl` only. Never generic Tailwind text sizing.
+**Typography** — use the project's typography classes from `typography.instructions.md`. Never generic Tailwind text sizing.
 
 **Structure** — `@container` on all section root elements. `rounded-default` for border radii. `max-w-480` / `max-w-300` for width constraints.
 

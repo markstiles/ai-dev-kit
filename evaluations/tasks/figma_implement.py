@@ -22,7 +22,7 @@ DATASET = [
             )
         },
         "outputs": (
-            "Implemented HeroSection.tsx using text-vxa-* typography classes, bg-primary / "
+            "Implemented HeroSection.tsx using project tailwind token classes, bg-primary / "
             "text-primary-foreground color tokens, and p-* spacing from the design token scale. "
             "No arbitrary hex values or hardcoded px spacing. Responsive at md: and xl: breakpoints."
         ),

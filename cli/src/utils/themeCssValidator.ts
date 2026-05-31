@@ -323,7 +323,7 @@ export function validateThemeCss(themesDir: string, projectFileKey?: string): Va
   return summarize(findings, files.length);
 }
 
-const TEXT_UTILITY_BLOCK_RE = /@utility\s+(text-vxa-[a-z0-9-]+)\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\}/gi;
+const TEXT_UTILITY_BLOCK_RE = /@utility\s+(text-[a-z][a-z0-9-]*)\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\}/gi;
 const FONT_SIZE_DECL_RE = /font-size\s*:\s*([^;{}]+);/i;
 const LINE_HEIGHT_DECL_RE = /line-height\s*:\s*([^;{}]+);/i;
 
@@ -358,7 +358,7 @@ export function validateTextUtilityCss(textVxaPath: string): ValidationResult {
     }
   }
 
-  // Check 2 — every .text-vxa-* / @utility text-vxa-* block declares both
+  // Check 2 — every @utility text-* block declares both
   // font-size and line-height (in the top-level block, not just media queries).
   TEXT_UTILITY_BLOCK_RE.lastIndex = 0;
   let m: RegExpExecArray | null;

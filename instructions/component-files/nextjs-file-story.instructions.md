@@ -51,3 +51,28 @@ export const SecondaryTheme: Story = { args: { ...secondarySchemeMockData } };
 export const AccentTheme: Story = { args: { ...accentSchemeMockData } };
 export const NoDescription: Story = { args: { ...noDescriptionMockData } };
 ```
+
+## FigmaDefault Story
+
+When a Figma design is available for the component, include a `FigmaDefault` story that reproduces the component exactly as it appears in the Figma design — using the same images, text, and configuration shown in Figma. This story is the reference point for visual QA and design parity testing.
+
+The `FigmaDefault` story uses a dedicated mock (e.g., `figmaDefaultMockData`) where every field value is populated to match Figma exactly: real image URLs from the design, the exact copy from the design, and the same parameter configuration (color scheme, variant, etc.) shown in the primary Figma frame.
+
+### Example: FigmaDefault Story
+```typescript
+import { figmaDefaultMockData } from './ComponentName.mock';
+
+/**
+ * Matches the primary Figma design frame — use for visual QA against the Figma spec.
+ */
+export const FigmaDefault: Story = {
+  args: {
+    ...figmaDefaultMockData,
+  },
+};
+```
+
+**Rules:**
+- `FigmaDefault` should always be the **first** named export after `Default`
+- The mock data must reflect the **actual content from the Figma design** (not generic placeholder text)
+- If the Figma design shows a specific color scheme or variant, set it in the mock params

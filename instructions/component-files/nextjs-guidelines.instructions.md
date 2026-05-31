@@ -101,13 +101,15 @@ When developing CSS class properties in code, implement responsive design with c
 // Container queries - CRITICAL
 className="@container"
 
-// Typography - Use fluid classes (single-class, line-height included)
-className="text-heading-b-fluid font-semibold"    // For headings
-className="text-body-base-fluid"                 // For body text
+// Typography - Use project text tokens from typography.instructions.md
+// Token names are derived from Figma and vary per project — never assume a specific prefix
+// Always consult the project's typography.instructions.md for the available text-* token names
+className="text-{name} font-semibold"    // For headings — replace {name} with token from typography.instructions.md
+className="text-{name}"                  // For body text — replace {name} with token from typography.instructions.md
 
-// Sizing - Use consistent widths
-className="max-w-480"  // For full-width containers
-className="max-w-300"  // For content containers
+// Sizing - Use tokens from spacing.instructions.md
+className="max-w-xl"   // For full-width containers — replace with appropriate container token
+className="max-w-md"   // For content containers — replace with appropriate container token
 
 // Border radius - Use design system
 className="rounded-default"
@@ -119,11 +121,11 @@ className={cn("bg-background text-foreground", bgClass, textClass)}
 
 ### Example : Forbidden Classes
 ```typescript
-// DON'T USE generic text sizes
-className="text-4xl text-lg text-xl"  // Use text-{name}-fluid instead
+// DON'T USE generic Tailwind text sizes — use project text-* tokens instead
+className="text-4xl text-lg text-xl"  // Use text-{name} from typography.instructions.md
 
 // DON'T USE arbitrary values without design system
-className="max-w-[800px] rounded-lg"  // Use max-w-240 rounded-default
+className="max-w-[800px] rounded-lg"  // Use container/spacing tokens from spacing.instructions.md
 ```
 
 ## VXA Primitive Components
@@ -150,7 +152,7 @@ import { Text } from '@sitecore-content-sdk/nextjs';
 <div className="flex min-h-6 items-center rounded-full bg-accent px-3 py-0.5">
   <Text
     field={fields.eventType}
-    className="text-body-base-fluid font-medium text-accent-foreground"
+    className="text-{name} font-medium text-accent-foreground"
     tag="span"
   />
 </div>
@@ -187,6 +189,39 @@ import { Link } from '@sitecore-content-sdk/nextjs';
 </Button>
 ```
 
+### Choosing Between ButtonBase and Button
+
+| Use case | Component |
+|---|---|
+| Rendering a **Sitecore `LinkField`** as a styled button or link | `ButtonBase` from `@/components/vxa/button/VXAButton` |
+| Programmatic / functional buttons with no Sitecore link source (e.g., "Load more", modal triggers) | `Button` from `@/components/vxa/ui/button` |
+
+**`ButtonBase`** wraps Sitecore's `<Link>` component and handles internal/external link types automatically. Use it whenever the button destination comes from a content author-managed `LinkField`.
+
+```tsx
+import { ButtonBase } from '@/components/vxa/button/VXAButton';
+
+// ✅ CORRECT - Sitecore-managed link
+<ButtonBase buttonLink={fields.ctaLink} />
+
+// ✅ CORRECT - with additional classes
+<ButtonBase buttonLink={fields.ctaLink} className="mt-4" />
+```
+
+**`Button`** is for purely functional interactions with no Sitecore link source:
+
+```tsx
+import { Button } from '@/components/vxa/ui/button';
+
+// ✅ CORRECT - functional button (no Sitecore link field)
+<Button onClick={handleLoadMore} variant="outline">Load more</Button>
+
+// ✅ CORRECT - asChild with a non-Sitecore href
+<Button asChild variant="ghost">
+  <a href="/internal-page">Go to page</a>
+</Button>
+```
+
 ### Card Component with Sitecore Fields
 
 ### Example: Card Usage (CORRECT)
@@ -219,6 +254,22 @@ import { Text, RichText } from '@sitecore-content-sdk/nextjs';
 | **Tabs** | Tabbed content switchers | `@/components/vxa/ui/tabs` |
 
 **Rule:** Check `src/components/vxa/ui/` for available primitives before manually styling common UI patterns. If a primitive exists, use it with `asChild` for Sitecore field integration.
+
+## Component Identification
+
+Always add a `data-component` attribute to the root element of every variant. This is best practice for debugging — it makes it easy to identify which component is rendering a specific section of the page in browser DevTools.
+
+```tsx
+// ✅ CORRECT — always include data-component on the root element
+<section
+  data-component="ComponentNameDefault"
+  className={cn('@container w-full', bgClass, textClass, params?.styles)}
+>
+  {/* content */}
+</section>
+```
+
+Use the full variant name (e.g., `ComponentNameDefault`, `ComponentNameVariantName`) so it's clear which variant is rendering.
 
 ## Filesystem
 When a Jira ticket defines a component, you should adhere to the following file and script structure so that they are compliant as a Velir Experience Accelerator (VXA) component for Next.js. This will ensure consistency, proper integration and facilitate easier maintenance and scalability.

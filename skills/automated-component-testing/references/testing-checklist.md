@@ -99,7 +99,7 @@ Quick reference for interpreting test results across all 4 phases.
 | Practice | Check |
 |----------|-------|
 | Container queries | Uses `@container` on parent, `@container-type` queries for responsive |
-| Typography | Uses `text-vxa-*` classes, not generic `text-xl`, `text-4xl` |
+| Typography | Uses project typography classes from `typography.instructions.md`, not generic `text-xl`, `text-4xl` |
 | Container widths | Uses `max-w-480`, `max-w-300`, not arbitrary `max-w-[800px]` |
 | Border radius | Uses `rounded-default`, not `rounded-lg`, `rounded-xl` |
 | Color schemes | Uses CVA `getColorClassNamesCva()` for theme variants |

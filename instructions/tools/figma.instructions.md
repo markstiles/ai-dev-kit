@@ -23,7 +23,7 @@ This document outlines the styling conventions and best practices for implementi
 - All theme configuration is done in the `/styles` directory
 - Use CSS variables defined in `/styles` directory for:
   - Color schemes (`.bg-primary .text-primary-foreground`, `.bg-secondary .text-secondary-foreground`, `.bg-accent .text-accent-foreground` etc.)
-  - Typography scales — use the **two-class fluid pattern**: `text-{name}-fluid leading-{name}` (e.g., `text-heading-a-fluid leading-heading-a`)
+  - Typography scales — use the **two-class pattern**: `text-{name} leading-{name}` (e.g., `text-heading-a leading-heading-a`) unless the class includes line-height automatically (check generated docs)
   - Spacing units follow Tailwind's spacing scale (e.g., `p-4`, `m-2`, `space-y-4`)
 - Apply Tailwind classes that reference these CSS variables following the shadcn/UI pattern
   - example: `bg-primary text-primary-foreground` for background color
@@ -149,7 +149,7 @@ Always apply text size and line-height together:
 <p class="text-body-base-fluid">Body text</p>
 ```
 
-**IMPORTANT**: Use the single-class fluid pattern — line-height is included automatically. Never use bare `text-sm`, `text-xl`, or `text-vxa-*` classes, and do NOT add a separate `leading-*` class.
+**IMPORTANT**: Use the project's typography classes from `typography.instructions.md`. Not all classes include line-height automatically — check the generated docs. Never use bare `text-sm`, `text-xl`, or other non-project Tailwind text sizes.
 
 ### Font Weights
 

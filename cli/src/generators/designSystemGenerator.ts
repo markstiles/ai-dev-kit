@@ -263,7 +263,7 @@ function extractTypographyValues(obj: any, type: string, results: any[]): void {
 function generateTailwindTypographyClass(tokenName: string, type: string): string {
   switch (type) {
     case 'fontSize':
-      return `text-vxa-${tokenName}`
+      return `text-${tokenName}`
     case 'fontWeight':
       return `font-${tokenName}`
     case 'lineHeight':
@@ -461,15 +461,15 @@ ${typography.fontFamilies
 
 ### Font Sizes
 
-${projectName} uses a responsive text size system with the \`text-vxa-*\` utility classes.
+${projectName} uses a responsive text size system. The actual class names are project-specific — consult \`typography.instructions.md\` for the authoritative list.
 
-| Figma Token | CSS Variable | VXA Class | Pixel Value | REM Value |
-|-------------|--------------|-----------|-------------|-----------|
+| Figma Token | CSS Variable | Tailwind Class | Pixel Value | REM Value |
+|-------------|--------------|----------------|-------------|-----------|
 ${typography.fontSizes
   .map(font => `| fontSize.${font.tokenName} | \`${font.cssVariable}\` | \`${font.tailwindClass}\` | ${font.value}px | ${((font.value as number) / 16).toFixed(2)}rem |`)
   .join('\n')}
 
-**IMPORTANT**: Always use the \`text-vxa-*\` classes instead of standard Tailwind \`text-*\` classes to ensure proper responsive behavior.
+**IMPORTANT**: Always use the project's typography classes (see \`typography.instructions.md\`) instead of standard Tailwind \`text-*\` classes to ensure proper responsive behavior. Not all typography classes include a line-height — check the generated docs.
 
 ### Font Weights
 
@@ -514,8 +514,8 @@ When creating components, use the Tailwind utility classes that correspond to th
 \`\`\`tsx
 // Example component using design tokens
 <div className="bg-primary text-primary-foreground p-6 rounded-default">
-  <h2 className="text-vxa-2xl font-semibold">Heading</h2>
-  <p className="text-vxa-base">Description text</p>
+  <h2 className="text-{size} font-semibold">Heading</h2>
+  <p className="text-{size}">Description text</p>
   <button className="bg-secondary text-secondary-foreground px-4 py-2 rounded-md hover:bg-secondary-hover">
     Click Me
   </button>
@@ -526,10 +526,10 @@ When creating components, use the Tailwind utility classes that correspond to th
 
 1. **Text Styling**:
    \`\`\`tsx
-   <h1 className="text-vxa-3xl font-bold text-foreground">
+   <h1 className="text-{size} font-bold text-foreground">
      Main Heading
    </h1>
-   <p className="text-vxa-base text-muted-foreground">
+   <p className="text-{size} text-muted-foreground">
      Secondary text
    </p>
    \`\`\`
@@ -547,8 +547,8 @@ When creating components, use the Tailwind utility classes that correspond to th
 3. **Card Styling**:
    \`\`\`tsx
    <div className="bg-card text-card-foreground p-6 rounded-lg border border-border shadow-md hover:bg-card-hover">
-     <h3 className="text-vxa-lg font-semibold mb-2">Card Title</h3>
-     <p className="text-vxa-sm text-muted-foreground">Card description</p>
+     <h3 className="text-{size} font-semibold mb-2">Card Title</h3>
+     <p className="text-{size} text-muted-foreground">Card description</p>
    </div>
    \`\`\`
 

@@ -27,7 +27,7 @@ function printAuditTable(result: AuditResult): void {
   console.log(chalk.bold(`\nScanned ${result.scannedFiles} files`));
   console.log(chalk.gray(`  ${result.definedColorTokens.length} @theme color tokens`));
   console.log(chalk.gray(`  ${result.definedVxaVars.length} --vxa-* variables`));
-  console.log(chalk.gray(`  ${result.definedTextUtilities.length} text-vxa utilities`));
+  console.log(chalk.gray(`  ${result.definedTextUtilities.length} text utilities`));
 
   if (result.ok) {
     console.log(chalk.green('\n✅ All token references resolve.'));
@@ -155,11 +155,11 @@ export function registerAuditCommands(program: Command): void {
 
   program
     .command('audit:generated-css')
-    .description('Validate generated theme CSS and text-vxa.css for structural errors.')
+    .description('Validate generated theme CSS and text utility CSS for structural errors.')
     .option('--themes', 'Validate only themes/brand-*.css')
-    .option('--text-utility', 'Validate only text-vxa.css')
+    .option('--text-utility', 'Validate only text utility CSS')
     .option('--themes-dir <path>', 'Override themes directory', DEFAULT_THEMES_DIR)
-    .option('--text-vxa-path <path>', 'Override text-vxa.css path', DEFAULT_TEXT_VXA)
+    .option('--text-vxa-path <path>', 'Override text utility CSS path', DEFAULT_TEXT_VXA)
     .option('--file-key <key>', 'Project Figma fileKey for header check (defaults to active project)')
     .option('--json', 'Machine-readable JSON output')
     .action((opts) => {
