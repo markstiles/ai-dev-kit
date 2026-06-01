@@ -5,7 +5,7 @@
 - Before starting Jira-driven implementation, verify Atlassian MCP connectivity first. In this session, ticket retrieval only succeeded after MCP startup.
 - Treat MCP readiness as a hard gate for ticket workflows to avoid partial context gathering from local fallbacks.
 - When bootstrapping a new project over an existing VXA repo, the old `design-system-state.json` may persist from the prior project. The preflight phase should compare `state.fileKey` against the active project's fileKey in `project-config.json` and reset state if they differ.
-- `npm run preflight:mcp` exits with code 1 even when MCP servers are fully responsive. Do not treat the exit code alone as a health failure — proceed if individual MCP tool calls (e.g., `figma/whoami`, `atlassian/lookupJiraAccountId`) succeed.
+- MCP servers can be registered in multiple locations (user settings, workspace `.vscode/mcp.json`, global config). Do not rely on parsing any single config file to determine connectivity. The only reliable test is calling the tools directly: call `figma/whoami` and `atlassian/lookupJiraAccountId` in parallel and use their success/failure as the health signal.
 - When an orchestrator sub-agent exits without writing state (e.g., context exhausted mid-component), patch `design-system-state.json` directly via `node --input-type=module` using `fs.readFileSync` / `fs.writeFileSync`. Always verify the patch landed with `vxa design-system:state next` before continuing.
 
 ## MCP Artifact Handling
