@@ -1679,8 +1679,6 @@ function buildHeaderFieldAwareGroups({ mapping, $, headerTarget, localeCode }) {
   const ignoredLeftLabels = [
     'Professional',
     'Accredited Investor',
-    'VIP',
-    'Institutional',
   ];
   const languageLinks = extractLinksBySelector(
     $,

@@ -268,6 +268,21 @@ function findLinkMatchByLabel(source, candidates = []) {
   return candidates.find((candidate) => normaliseText(candidate?.label || candidate?.gtmName).toLowerCase() === sourceLabel) || null;
 }
 
+function candidateNameMatchesSourceLink(source, candidate) {
+  const sourceLabel = normaliseText(source?.label || source?.gtmName).toLowerCase();
+  if (!sourceLabel) {
+    return true;
+  }
+
+  const candidateName = normaliseText(candidate?.name).toLowerCase();
+  if (!candidateName) {
+    return true;
+  }
+
+  const trailingSegment = candidateName.split(' - ').at(-1) || candidateName;
+  return trailingSegment === sourceLabel;
+}
+
 function collectSourceGroupUrls(source = {}) {
   const urls = [
     ...(Array.isArray(source?.links) ? source.links : []),
@@ -1007,17 +1022,28 @@ async function syncLinkGroupRefs({ client, itemId, languageId, fieldId, entries,
   });
 }
 
-async function ensureLinkTargets({ client, itemId, languageId, sourceItems, targetItems, execute, changes, note, fieldId, refType }) {
+async function ensureLinkTargets({ client, itemId, languageId, sourceItems, targetItems, execute, changes, note, fieldId, refType, preserveUnmatchedTargets = true, allowPositionalFallback = true, requireNameAlignedMatches = false }) {
   const unmatchedTargets = [...(targetItems || [])];
   const nextTargets = [];
 
   for (let index = 0; index < sourceItems.length; index += 1) {
     const sourceItem = sourceItems[index];
-    const urlMatch = findLinkMatchByUrl(sourceItem, unmatchedTargets);
-    const labelMatch = urlMatch ? null : findLinkMatchByLabel(sourceItem, unmatchedTargets);
-    const fallbackTarget = urlMatch || labelMatch || unmatchedTargets[0] || null;
+    const candidatePool = requireNameAlignedMatches
+      ? unmatchedTargets.filter((candidate) => candidateNameMatchesSourceLink(sourceItem, candidate))
+      : unmatchedTargets;
+    const urlMatch = findLinkMatchByUrl(sourceItem, candidatePool);
+    const labelMatch = urlMatch ? null : findLinkMatchByLabel(sourceItem, candidatePool);
+    const fallbackTarget = urlMatch || labelMatch || (allowPositionalFallback ? unmatchedTargets[0] || null : null);
 
     if (fallbackTarget) {
+      await ensureExistingChildVariant({
+        client,
+        itemId: fallbackTarget.id,
+        languageId,
+        execute,
+        changes,
+        note: `${note} ${refType} ${index + 1}`,
+      });
       nextTargets.push(fallbackTarget);
       const matchedIndex = unmatchedTargets.findIndex((candidate) => candidate?.id === fallbackTarget.id);
       if (matchedIndex >= 0) {
@@ -1038,7 +1064,9 @@ async function ensureLinkTargets({ client, itemId, languageId, sourceItems, targ
     nextTargets.push(created);
   }
 
-  nextTargets.push(...unmatchedTargets);
+  if (preserveUnmatchedTargets) {
+    nextTargets.push(...unmatchedTargets);
+  }
 
   const refsChanged = nextTargets.length !== (targetItems || []).length
     || nextTargets.some((entry, index) => entry?.id !== (targetItems || [])[index]?.id);
@@ -1175,6 +1203,14 @@ async function ensureGroupTargets({ client, itemId, languageId, sourceItems, tar
     const fallbackTarget = urlMatch || titleMatch || (!sourceHasIdentity ? unmatchedTargets[0] || null : null);
 
     if (fallbackTarget) {
+      await ensureExistingChildVariant({
+        client,
+        itemId: fallbackTarget.id,
+        languageId,
+        execute,
+        changes,
+        note: `${note} subgroup ${index + 1}`,
+      });
       nextTargets.push(fallbackTarget);
       const matchedIndex = unmatchedTargets.findIndex((candidate) => candidate?.id === fallbackTarget.id);
       if (matchedIndex >= 0) {
@@ -1234,26 +1270,47 @@ async function updateMegamenuTemplateGroup({ client, itemId, languageId, source,
   }
 
   const templateGroups = Array.isArray(target?.groups) ? target.groups : [];
-  const iconGroup = templateGroups.find((entry) => /icon links/i.test(entry.name || '')) || templateGroups[0] || null;
   const promoGroup = templateGroups.find((entry) => /promo/i.test(entry.name || '')) || null;
+  const iconGroup = templateGroups.find((entry) => /icon links/i.test(entry.name || ''))
+    || templateGroups.find((entry) => entry.id !== promoGroup?.id && !/promo/i.test(entry.name || ''))
+    || null;
   const nestedGroups = templateGroups.filter((entry) => entry.id !== iconGroup?.id && entry.id !== promoGroup?.id);
+  const directLinks = Array.isArray(source?.links) ? source.links : [];
   const explicitIconLinks = Array.isArray(source?.iconLinks) ? source.iconLinks : [];
   const fallbackIconLinks = explicitIconLinks.length > 0
     ? explicitIconLinks
-    : (iconGroup && Array.isArray(source?.promoLinks) && source.promoLinks.some((entry) => entry?.imageSrc || entry?.imageAlt)
-      ? source.promoLinks
-      : []);
-  const promoLinks = explicitIconLinks.length > 0 ? (Array.isArray(source?.promoLinks) ? source.promoLinks : []) : [];
+    : (directLinks.length > 0
+      ? directLinks
+      : (iconGroup && Array.isArray(source?.promoLinks) && source.promoLinks.some((entry) => entry?.imageSrc || entry?.imageAlt)
+        ? source.promoLinks
+        : []));
+  const promoLinks = Array.isArray(source?.promoLinks) ? source.promoLinks : [];
   const subgroupTitleLinkCandidates = explicitIconLinks.length > 0 ? explicitIconLinks : fallbackIconLinks;
+  const iconGroupSource = {
+    title: iconGroup?.title || '',
+    links: fallbackIconLinks,
+    promoLinks: promoGroup ? [] : promoLinks,
+  };
+  const shouldProcessIconGroup = Boolean(iconGroup) && hasRenderableGroupContent(iconGroupSource);
+  const promoGroupSource = { title: promoGroup?.title || '', promoLinks };
+  const shouldProcessPromoGroup = Boolean(promoGroup) && hasRenderableGroupContent(promoGroupSource);
 
-  if (iconGroup) {
+  if (shouldProcessIconGroup) {
+    await ensureExistingChildVariant({
+      client,
+      itemId: iconGroup.id,
+      languageId,
+      execute,
+      changes,
+      note: `${note} icon links`,
+    });
     traceStep('megamenu:icon-group:start', { note, itemId: iconGroup.id });
     try {
       await updateLinkGroup({
         client,
         itemId: iconGroup.id,
         languageId,
-        source: { title: iconGroup.title || '', links: fallbackIconLinks },
+        source: iconGroupSource,
         target: iconGroup,
         execute,
         changes,
@@ -1334,38 +1391,58 @@ async function updateMegamenuTemplateGroup({ client, itemId, languageId, source,
 
   for (let index = 0; index < sourceSubgroups.length; index += 1) {
     const subgroupSource = source.subgroups[index] || {};
-    const titleLinkMatch = findTitleLinkMatch(subgroupSource.title, subgroupTitleLinkCandidates);
-    traceStep('megamenu:nested-column:start', { note, itemId: ensuredNestedGroups[index]?.id || null, index: index + 1, title: normaliseText(subgroupSource?.title) });
+    const targetNestedGroup = ensuredNestedGroups[index];
+    const supportsDetailLink = Array.isArray(targetNestedGroup?.detailLinks) && targetNestedGroup.detailLinks.length > 0;
+    const titleLinkMatch = supportsDetailLink
+      ? findTitleLinkMatch(subgroupSource.title, subgroupTitleLinkCandidates)
+      : null;
+    await ensureExistingChildVariant({
+      client,
+      itemId: targetNestedGroup?.id,
+      languageId,
+      execute,
+      changes,
+      note: `${note} nested column ${index + 1}`,
+    });
+    traceStep('megamenu:nested-column:start', { note, itemId: targetNestedGroup?.id || null, index: index + 1, title: normaliseText(subgroupSource?.title) });
     try {
       await updateLinkGroup({
         client,
-        itemId: ensuredNestedGroups[index].id,
+        itemId: targetNestedGroup.id,
         languageId,
         source: {
           ...subgroupSource,
           promoLinks: titleLinkMatch ? [titleLinkMatch] : (Array.isArray(subgroupSource?.promoLinks) ? subgroupSource.promoLinks : []),
         },
-        target: ensuredNestedGroups[index],
+        target: targetNestedGroup,
         execute,
         changes,
         blocked,
         note: `${note} nested column ${index + 1}`,
       });
-      traceStep('megamenu:nested-column:done', { note, itemId: ensuredNestedGroups[index]?.id || null, index: index + 1 });
+      traceStep('megamenu:nested-column:done', { note, itemId: targetNestedGroup?.id || null, index: index + 1 });
     } catch (error) {
-      traceStep('megamenu:nested-column:error', { note, itemId: ensuredNestedGroups[index]?.id || null, index: index + 1, error: getErrorMessage(error) || error.message || 'Unknown error' });
+      traceStep('megamenu:nested-column:error', { note, itemId: targetNestedGroup?.id || null, index: index + 1, error: getErrorMessage(error) || error.message || 'Unknown error' });
       throw annotateError(error, `${note} -> nested column ${index + 1}`);
     }
   }
 
-  if (promoGroup) {
+  if (shouldProcessPromoGroup) {
+    await ensureExistingChildVariant({
+      client,
+      itemId: promoGroup.id,
+      languageId,
+      execute,
+      changes,
+      note: `${note} promo links`,
+    });
     traceStep('megamenu:promo-group:start', { note, itemId: promoGroup.id, count: promoLinks.length });
     try {
       await updateLinkGroup({
         client,
         itemId: promoGroup.id,
         languageId,
-        source: { title: promoGroup.title || '', promoLinks },
+        source: promoGroupSource,
         target: promoGroup,
         execute,
         changes,
@@ -1492,6 +1569,10 @@ async function updateLinkGroup({ client, itemId, languageId, source, target, exe
   }
 
   const detailLinks = Array.isArray(source?.promoLinks) ? source.promoLinks : [];
+  const hasAuthoritativeLinkList = /^Umbrella - (Language selector|Left links)\b/i.test(note || '');
+  const preserveUnmatchedTargets = !hasAuthoritativeLinkList;
+  const allowPositionalFallback = !hasAuthoritativeLinkList;
+  const requireNameAlignedMatches = hasAuthoritativeLinkList;
   let targetDetailLinks;
   try {
     traceStep('link-group:detail-link-refs:start', { note, itemId, count: detailLinks.length });
@@ -1506,6 +1587,9 @@ async function updateLinkGroup({ client, itemId, languageId, source, target, exe
       note,
       fieldId: FIELD_IDS.linkGroup.detailLink,
       refType: 'detail-link',
+      preserveUnmatchedTargets,
+      allowPositionalFallback,
+      requireNameAlignedMatches,
     });
     traceStep('link-group:detail-link-refs:done', { note, itemId, count: targetDetailLinks.length });
   } catch (error) {
@@ -1539,6 +1623,9 @@ async function updateLinkGroup({ client, itemId, languageId, source, target, exe
       note,
       fieldId: FIELD_IDS.linkGroup.links,
       refType: 'link',
+      preserveUnmatchedTargets,
+      allowPositionalFallback,
+      requireNameAlignedMatches,
     });
     traceStep('link-group:link-refs:done', { note, itemId, count: targetLinks.length });
   } catch (error) {
@@ -2151,6 +2238,30 @@ async function executeHeaderPlan({ plan, client, languageId, execute, changes, b
   const headerGroups = (plan.groups || []).filter((group) => getPlanGroupScope(group) === 'header');
   const createdHeaderOverflowIds = [];
 
+  const ensuredMegamenuTargetIds = new Set();
+  for (const group of headerGroups) {
+    if (!/^header-megamenu-nav-/i.test(normaliseText(group?.groupName))) {
+      continue;
+    }
+
+    for (const operation of group.operations || []) {
+      const targetItemId = operation?.target?.id;
+      if (!targetItemId || ensuredMegamenuTargetIds.has(targetItemId)) {
+        continue;
+      }
+
+      ensuredMegamenuTargetIds.add(targetItemId);
+      await ensureRootVariant({
+        client,
+        itemId: targetItemId,
+        languageId,
+        execute,
+        changes,
+        label: normaliseText(group?.sectionName || group?.groupName || 'Header megamenu'),
+      });
+    }
+  }
+
   await executeScopedGroups({
     scope: 'header',
     groups: headerGroups,
@@ -2325,6 +2436,35 @@ async function ensureRootVariant({ client, itemId, languageId, execute, changes,
     languageId,
     sourceLanguageId: defaultLanguageId,
     note: `${label} root variant created from master`,
+  });
+
+  if (!execute) {
+    return;
+  }
+
+  await client.ensureVariantFromLanguage({
+    itemId,
+    languageId,
+    sourceLanguageId: defaultLanguageId,
+  });
+}
+
+async function ensureExistingChildVariant({ client, itemId, languageId, execute, changes, note }) {
+  if (!itemId || !languageId || !defaultLanguageId || defaultLanguageId === languageId) {
+    return;
+  }
+
+  const existing = await client.getLanguageVariant(itemId, languageId);
+  if (existing.exists) {
+    return;
+  }
+
+  changes.push({
+    type: 'ensure-root-variant',
+    itemId,
+    languageId,
+    sourceLanguageId: defaultLanguageId,
+    note: `${note} variant created from master`,
   });
 
   if (!execute) {
