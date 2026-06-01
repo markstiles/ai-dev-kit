@@ -9,20 +9,19 @@ For accessibility and performance checklists, read [accessibility-performance.md
 
 ## Typography
 
-Use `text-{name}-fluid` for all text sizing — single class, line-height included automatically. Never use bare `text-sm`, `text-xl`, or the old `text-vxa-*` utilities. Do NOT add a separate `leading-*` class.
+Use the project's typography classes from `typography.instructions.md` for all text sizing. Never use bare `text-sm`, `text-xl`, or other non-project Tailwind text classes. Only add a separate `leading-*` class if the typography class does not include a line-height (check the generated docs).
 
 ```tsx
-// ✅
-className="text-heading-a-fluid font-semibold"   // hero heading
-className="text-heading-b-fluid font-semibold"   // section heading
-className="text-body-lg-fluid"                   // lead text
-className="text-body-base-fluid"                 // body
-className="text-body-sm-fluid"                   // small / captions
+// ✅ Use classes listed in typography.instructions.md
+className="text-heading-a font-semibold"   // hero heading
+className="text-heading-b font-semibold"   // section heading
+className="text-body-lg"                   // lead text
+className="text-body-base"                 // body
+className="text-body-sm"                   // small / captions
 
 // ❌
 className="text-4xl text-xl text-sm"
-className="text-vxa-lg"
-className="text-heading-a-fluid leading-tight"   // leading-* not needed
+className="text-heading-a leading-tight"   // leading-* not needed if already included
 ```
 
 ## Structure
@@ -127,7 +126,7 @@ Before handing back to the development agent or reporting done:
 
 - [ ] All files created: props, main export, default variant, mock, story
 - [ ] Registered in `component-map.ts`
-- [ ] `text-{name}-fluid` used for all typography (single-class, no separate `leading-*`)
+- [ ] tailwind text utilities `text-{name}` without line-heights included require separate `leading-*`
 - [ ] `@container` on section root
 - [ ] `getColorClassNamesCva` used for color-schemed sections
 - [ ] Content SDK components used for all Sitecore fields

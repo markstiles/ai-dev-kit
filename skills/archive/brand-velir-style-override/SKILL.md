@@ -127,7 +127,7 @@ To override grid column proportions, target the `.grid` inside the component:
 - Append to the `/* Component overrides scoped to brand-velir */` section at the bottom of `brand-velir.css`
 - Scope every rule with `.brand-velir`
 - **ASCII-only in comments** — no em-dashes (`--`), smart quotes, curly quotes, or any non-ASCII character. These cause `CssSyntaxError: Missing opening {` that crashes the dev server.
-- Do NOT use `!important` unless the property is set by a responsive media query (e.g. `text-vxa-5xl` overrides at 768px/1280px)
+- Do NOT use `!important` unless the property is set by a responsive media query (e.g. typography utilities with breakpoint overrides)
 
 Example:
 ```css

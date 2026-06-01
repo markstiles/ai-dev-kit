@@ -8,10 +8,7 @@
         },
 		"figma": {
 			"url": "https://mcp.figma.com/mcp",
-			"type": "http",
-			"env": {
-				"FIGMA_ACCESS_TOKEN": "${input:figma-token}"
-			}
+			"type": "http"
 		}
 	}
 }

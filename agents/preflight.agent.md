@@ -8,7 +8,7 @@ hooks:
          env:
             COPILOT_AGENT_NAME: "Preflight"
 user-invocable: false
-tools: [execute/runInTerminal, read/readFile, edit/createFile, edit/editFiles, search/fileSearch, search/listDirectory, search/searchSubagent, com.atlassian/atlassian-mcp-server/getAccessibleAtlassianResources, com.atlassian/atlassian-mcp-server/getJiraProjectIssueTypesMetadata, figma/whoami, vscode/askQuestions, Setup]
+tools: [execute/runInTerminal, read/readFile, edit/createFile, edit/editFiles, search/fileSearch, search/listDirectory, search/searchSubagent, com.atlassian/atlassian-mcp-server/getAccessibleAtlassianResources, com.atlassian/atlassian-mcp-server/getJiraProjectIssueTypesMetadata, com.atlassian/atlassian-mcp-server/lookupJiraAccountId, figma/whoami, vscode/askQuestions, Setup]
 agents: [Setup]
 ---
 
@@ -73,25 +73,19 @@ If `skipSitecoreItems` is `false` or unknown, run the full blocking check below.
 
 ### Check 3 — MCP Server Configuration
 
-Run: `npm run preflight:mcp`
+Do NOT use the CLI to check `.vscode/mcp.json` — MCP servers can be registered in multiple locations (user settings, workspace settings, global config). The only reliable test is calling the tools directly.
 
-This validates that ALL required MCP servers are declared in `.vscode/mcp.json` and their HTTP endpoints are reachable:
-- **Jira** — REQUIRED to be actively connected
-- **Figma** — must have configuration present (tested on-demand when a ticket has a Figma URL)
-- **Confluence** — must have configuration present (tested on-demand when a ticket references Confluence)
-- **Sitecore Marketing MCP** — must have configuration present (required for XM Cloud content population via `xmc-content-population` skill Mode 2)
-
-After the configuration check, note that the developer must manually start or reconnect MCP servers in VS Code if needed.
-
-**Test both Jira and Figma MCP servers in parallel** to save time:
+**Test both Jira and Figma MCP servers in parallel:**
 
 1. **Parallelize these calls:**
-   - Call `getAccessibleAtlassianResources` (tests Jira/Confluence MCP)
    - Call `figma/whoami` (tests Figma MCP and captures plan/seat metadata)
+   - Call `atlassian/lookupJiraAccountId` with the current user's email from `.solution/project-config.json` or a known account identifier (tests Atlassian MCP connectivity)
 
 2. **Wait for both responses, then validate each:**
-   - **Jira:** If `getAccessibleAtlassianResources` fails, this is a **blocking failure**. Extract `cloudId` from `sites[0].id` if successful.
-   - **Figma:** If `whoami` succeeds, capture `plan` and `seat` for Check 7. If it fails or is unavailable, fall back to checking if any `figma/*` tool (e.g., `get_design_context`) is loaded. If both checks fail, this is a **blocking failure** for visual sync tasks.
+   - **Figma:** If `whoami` succeeds, capture `plan` and `seat` for Check 6. If it fails, this is a **blocking failure** for visual sync tasks.
+   - **Jira:** If `lookupJiraAccountId` fails, attempt `getAccessibleAtlassianResources` as a fallback. If both fail, this is a **blocking failure**. If either succeeds, extract `cloudId` from `getAccessibleAtlassianResources` `sites[0].id` (call it now if not already called).
+
+3. If either MCP is unreachable, note that the developer must start or reconnect the server in VS Code (Command Palette → "MCP: List Servers").
 
 Confluence is NOT tested here — report its config as PRESENT or MISSING only.
 

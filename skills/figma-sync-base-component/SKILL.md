@@ -67,7 +67,7 @@ Build three maps:
 
 **Radius map** — `Figma "radius/{name}"` → `rounded-{name}`.
 
-**Typography map** — `Figma "fontSize/{size}" + "lineHeight/{size}"` → `text-vxa-{size}`. `Figma "fontWeight/{name}"` → `font-{name}`.
+**Typography map** — `Figma "fontSize/{size}" + "lineHeight/{size}"` → the project's typography class (see `typography.instructions.md`). `Figma "fontWeight/{name}"` → `font-{name}`.
 
 These maps are reused for every variant in this run.
 
@@ -123,7 +123,7 @@ mkdir -p .solution/figma-cache/<fileKey>
    **Raw (unbound) values**: find the **closest token** in the appropriate map:
    - Color: convert hex → OKLCH (use `node "$HOME/.copilot/cli/bin/cli.js" color:convert --json "<hex>"`), find the token with smallest Euclidean distance in OKLCH space.
    - Spacing/radius/border-width: closest numeric token. Within ±1px of a token → use the token. Beyond ±1px → still use the closest, but flag in the report.
-   - Font-size + line-height pairs: if matches a `text-vxa-*` size (within ±1px), emit only that single utility — never split into separate `text-*` + `leading-*`.
+   - Font-size + line-height pairs: if matches a typography utility (within ±1px), emit only that single utility — never split into separate `text-*` + `leading-*`.
    - **Never emit arbitrary-value Tailwind classes** (`rounded-[7px]`, `bg-[#F4F4F4]`, `p-[18px]`) unless every token differs by more than the threshold; in that case, report as "no token match — kept as arbitrary".
 
 5. Build per-variant intended classes:
@@ -168,8 +168,8 @@ Open `filePath`. Compare per-variant intended classes against the current CVA / 
 - **CVA variant keys themselves** — if a Figma token was renamed (old `tertiary` color is now expressed via `on-primary`), keep the variant key (`tertiary`) and only remap the underlying class string. Renaming variant keys breaks every caller.
 
 #### Typography pitfalls
-- Never stack `leading-*` next to `text-vxa-*` — VXA utilities carry responsive line-heights.
-- Never stack `md:text-*` overrides on top of `text-vxa-*`.
+- Never stack `leading-*` next to a typography utility that already includes line-height — check `typography.instructions.md`.
+- Never stack `md:text-*` overrides on top of fluid typography utilities.
 
 #### Sizing pitfalls
 - When Figma reports both an explicit height (`h-11`) and a minimum (`min-h-10`, `min-w-10`), emit **both**.
@@ -185,11 +185,11 @@ When Figma shows a property (e.g., `border-radius`) varying across a CVA axis (e
 1. No TypeScript errors in `filePath`.
 2. No removed exports / changed APIs / renamed CVA variant keys.
 3. Every color class used (`bg-popover`, `bg-secondary`, …) has a backing CSS variable in `inline.css` — check via the resolution map from Step 1.
-4. Every `text-vxa-*` class used exists in `text-vxa.css`.
+4. Every typography class used exists in the project's typography system (check `typography.instructions.md`).
 5. **Variable-binding parity gate (BLOCKING).** For every variant, cross-check `get_variable_defs` output against the final class list:
    - If `radius/{name}` was returned → output MUST contain `rounded-{name}` (or `rounded-{name} ` somewhere in the resolved CVA path for that variant). `rounded-full` is only allowed when `get_variable_defs` returned `radius/full`.
    - If `color/{name}` (or a foreground variant) was returned → output MUST contain the matching `bg-{name}` / `text-{name}` / `border-{name}`.
-   - If `fontSize/{size}` + `lineHeight/{size}` was returned → output MUST contain `text-vxa-{size}` (never split utilities).
+   - If `fontSize/{size}` + `lineHeight/{size}` was returned → output MUST contain the matching typography class (never split utilities).
    - If `spacing/{n}` was returned for padding/gap → output MUST contain the matching `p-*` / `gap-*` / etc.
    - **Any mismatch is a hard fail.** Re-edit the file before exiting. Do NOT call `component:complete` while a mismatch remains. If a mismatch cannot be reconciled (e.g., the token doesn't exist in `inline.css`), record the gap as a `knownIssue` via `vxa design-system:state issue:add` and use `component:skip` with `--reason "variable-binding mismatch: <details>"`.
 6. **Visual confirmation (always run, even when no edits were made):** for at least one variant, re-call `get_screenshot` and eyeball the resulting class list against the screenshot for height, padding, radius. JSON parity is not enough — sizing and shape must be visually verified. **Do NOT skip this step on a "no changes required" verdict** — false-positive parity (see Known false-positives below) is the most common failure mode of this skill, and the screenshot diff is the only catch.
@@ -203,7 +203,7 @@ The token-resolution map (Step 1) compares Tailwind class strings to Figma value
 | `rounded-full` (9999px) vs Figma `radius/default` (4px) | Both classes "set a radius" — string presence ≠ value match. | Resolve the Tailwind class to its computed pixel value via `inline.css` before comparing. |
 | `rounded-full` vs Figma `radius/full` (9999px) on a circular element (avatar, slider thumb) | Same class string, but ambiguous because `radius/full` can map to either `rounded-full` OR a fully-pill `rounded-default` at small sizes. | Always confirm via screenshot — never trust class-string match alone. |
 | Spacing tokens with the same numeric value but different intent (`p-2` vs `gap-2`) | The worker may match on numeric value without checking which CSS property Figma is setting. | Read the Figma property name (padding/gap/margin) explicitly before mapping. |
-| Custom utility classes (`text-vxa-sm`) — the worker doesn't know what size they expand to | "It's a `text-vxa-*` class, must be right." | Resolve via `text-vxa.css` to the actual `font-size` + `line-height` and compare. |
+| Custom typography classes — the worker doesn't know what size they expand to | "It's a typography class, must be right." | Resolve via the theme CSS and `typography.instructions.md` to the actual `font-size` + `line-height` and compare. |
 
 **When in doubt, write the change.** A diff that re-asserts the same class is harmless; a false no-op leaves drift in the codebase.
 

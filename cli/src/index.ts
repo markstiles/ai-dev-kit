@@ -45,6 +45,7 @@ import { registerRunReportCommands } from "./runReportCommands"
 import { registerAuditCommands } from "./auditCommands"
 import { registerFigmaCommands } from "./figmaCommands"
 import { registerFontsCommands } from "./fontsCommands"
+import { registerGenerateDocCommands } from "./generateDocCommands"
 import { printMcpPreflight, runMcpPreflight } from './utils'
 
 // CLI version from package.json
@@ -366,7 +367,7 @@ Figma pipeline:
 Audit / validation:
   audit:token-refs       Scan src for unresolved Tailwind tokens + var(--vxa-*)
   audit:theme-parity     Cross-brand drift check for missing --vxa-* tokens
-  audit:generated-css    Validate theme CSS and text-vxa.css for structural errors
+  audit:generated-css    Validate theme CSS and text utility CSS for structural errors
   audit:instruction-docs Audit instruction docs against state
   audit:theme-css        Lockdown gate: header + drift + CSS validation
   fonts:detect           Detect Google vs local fonts referenced in theme CSS
@@ -402,6 +403,7 @@ Examples:
   registerAuditCommands(program);
   registerFigmaCommands(program);
   registerFontsCommands(program);
+  registerGenerateDocCommands(program);
 
   program
     .command('PreflightMcp')

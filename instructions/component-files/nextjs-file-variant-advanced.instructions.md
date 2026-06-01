@@ -71,7 +71,7 @@ const ComponentName: React.FC<ComponentNameProps> = (props) => {
       {isPageEditing ? (
         fields.items.length === 0 ? (
           <div className="p-4 border border-dashed rounded-default border-muted/40">
-            <p className="text-muted-foreground text-body-base-fluid">
+            <p className="text-muted-foreground text-body-base">
               No items available to display.
             </p>
           </div>

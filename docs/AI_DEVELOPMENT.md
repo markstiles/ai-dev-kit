@@ -674,7 +674,7 @@ Available fluid pairs:
 | text-body-base-fluid | leading-body-base | Standard body text |
 | text-body-sm-fluid | leading-body-sm | Small text, labels, captions |
 
-**Never use `text-vxa-*` classes** (removed) or bare `text-sm`/`text-xl` on visible content.
+**Never use non-project Tailwind text classes** (e.g. bare `text-sm`/`text-xl`) on visible content. Use the project's typography classes from `typography.instructions.md`.
 
 ### Container Queries
 
@@ -892,7 +892,7 @@ GRAPH_QL_ENDPOINT=https://your-instance.sitecorecloud.io/api/graphql/v1
 
 ### Styling
 
-- **Use fluid typography pairs** – `text-{name}-fluid leading-{name}`, not `text-vxa-*` or bare `text-*`
+- **Use fluid typography pairs** – use the project's typography classes from `typography.instructions.md`, not bare `text-*`
 - **Apply container queries** – Use `@container` for responsive components
 - **Color schemes** – Use `getColorClassNamesCva()` utility
 - **Mandatory classes:**
@@ -1022,7 +1022,7 @@ const useSitecoreRendering = page?.mode?.isEditing || page?.mode?.isPreview;
 **Solution:**
 1. Verify theme CSS files are generated correctly
 2. Check `globals.css` imports all theme files
-3. Use `text-{name}-fluid leading-{name}` class pairs for typography
+3. Use `text-{name} leading-{name}` class pairs for tailwind typography tokens that doesn't have line-height included
 4. Ensure CVA color scheme utility is applied: `getColorClassNamesCva()`
 
 ### Build Errors

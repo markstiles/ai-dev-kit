@@ -108,12 +108,12 @@ export function emitInlineCss(
     });
   }
 
-  // Post-process: inject --font-size-{name}-fluid var() refs for any
+  // Post-process: inject --text-{name} var() refs for any
   // min/max pairs that were emitted above (the clamp var itself is computed
   // in cssEmitter and emitted into theme CSS; inline.css only needs the ref).
   injectFluidInlineEntries(entries, seenProperties);
 
-  // Post-process: inject text-vxa entries that map --text-vxa-{size} to the
+  // Post-process: inject text utility entries that map --text-{size} to the
   // clamp variable computed in cssEmitter, plus companion line-height vars.
   injectTextVxaInlineEntries(entries, seenProperties, doc);
 
@@ -164,10 +164,10 @@ function resolveLiteralRem(
 
 /**
  * Scan `entries` for `--text-{name}-min` / `--text-{name}-max` pairs and push:
- *   1. `--text-{name}-fluid: var(--vxa-font-size-{name}-fluid)` — the fluid
+ *   1. `--text-{name}: var(--vxa-font-size-{name})` — the fluid
  *      font-size token (the actual clamp is computed in cssEmitter and lives in
  *      theme CSS; inline.css only needs the var() ref).
- *   2. `--text-{name}-fluid--line-height: var(--vxa-line-height-{name})` — the
+ *   2. `--text-{name}--line-height: var(--vxa-line-height-{name})` — the
  *      Tailwind v4 companion sub-variable that sets line-height for this text
  *      utility (unitless ratio, computed in cssEmitter injectLineHeightDeclarations).
  */
@@ -188,18 +188,18 @@ function injectFluidInlineEntries(
   for (const baseName of minSet) {
     if (!maxSet.has(baseName)) continue;
 
-    const fluidProperty = `--text-${baseName}-fluid`;
+    const fluidProperty = `--text-${baseName}`;
     if (!seenProperties.has(fluidProperty)) {
       seenProperties.add(fluidProperty);
       entries.push({
         group: 'Typography \u2014 Font Sizes',
         groupOrder: 61,
         property: fluidProperty,
-        value: `var(--vxa-font-size-${baseName}-fluid)`,
+        value: `var(--vxa-font-size-${baseName})`,
       });
     }
 
-    const lhProperty = `--text-${baseName}-fluid--line-height`;
+    const lhProperty = `--text-${baseName}--line-height`;
     if (!seenProperties.has(lhProperty)) {
       seenProperties.add(lhProperty);
       entries.push({
@@ -213,18 +213,17 @@ function injectFluidInlineEntries(
 }
 
 /**
- * The well-known name of the Figma collection that drives text-vxa responsive
- * font-size utilities.
+ * The well-known name of the Figma collection that drives responsive
+ * font-size text utilities.
  */
 const TEXT_VXA_COLLECTION = 'Tailwind CSS Font Classes';
 
 /**
- * Inject `--text-vxa-{size}` and companion `--text-vxa-{size}--line-height`
+ * Inject `--text-{size}` and companion `--text-{size}--line-height`
  * entries by scanning the "Tailwind CSS Font Classes" collection for
- * `fontSize/*` variables. Each `--text-vxa-{size}` maps to the clamp variable
- * `--vxa-font-size-vxa-{size}` emitted in theme CSS, and the companion
- * `--line-height` variable enables Tailwind v4 to auto-apply line-height when
- * the `text-vxa-{size}` utility class is used.
+ * `fontSize/*` variables. Each `--text-{size}` maps to the clamp variable
+ * emitted in theme CSS, and the companion `--line-height` variable enables
+ * Tailwind v4 to auto-apply line-height when the text utility class is used.
  */
 function injectTextVxaInlineEntries(
   entries: InlineEntry[],
@@ -243,7 +242,7 @@ function injectTextVxaInlineEntries(
     if (!seenProperties.has(textProp)) {
       seenProperties.add(textProp);
       entries.push({
-        group: 'Typography \u2014 Text VXA',
+        group: 'Typography — Text Utilities',
         groupOrder: 66,
         property: textProp,
         value: `var(--vxa-font-size-${sizeName})`,
@@ -257,7 +256,7 @@ function injectTextVxaInlineEntries(
       if (!seenProperties.has(lhProp)) {
         seenProperties.add(lhProp);
         entries.push({
-          group: 'Typography \u2014 Text VXA',
+          group: 'Typography — Text Utilities',
           groupOrder: 66,
           property: lhProp,
           value: `var(--vxa-line-height-${sizeName})`,

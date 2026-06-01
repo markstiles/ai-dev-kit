@@ -61,7 +61,6 @@ The pipeline is a **Ralph loop**: a single orchestrator that, on every tick, ask
 │   │  ┌─ DesignSystemPreflight    (preflight)         │          │
 │   │  ├─ FigmaExtractTokens       (tokens)            │          │
 │   │  ├─ FigmaSyncFonts           (fonts)             │          │
-│   │  ├─ FigmaSyncTextUtility     (textUtility)       │          │
 │   │  ├─ FigmaSyncBaseComponentDiscover (discover)    │          │
 │   │  ├─ FigmaSyncBaseComponent   (one component)     │          │
 │   │  └─ GenerateComponentRules   (componentRules)    │          │
@@ -90,8 +89,7 @@ Phases run in this order (defined in `packages/cli/src/utils/designSystemState.t
 | 0 | `preflight` | `design-system-preflight` | `DesignSystemPreflight` | Resolve Figma `fileKey`, pick extraction Path A/B (Figma Desktop vs. manual export), initialize state file. Clears stale generated docs when fileKey changes. |
 | 1 | `tokens` | `figma-extract-tokens` | `FigmaExtractTokens` | Extract Figma variables → write `themes/brand-*.css`, `inline.css`, and instruction docs (`colors`, `typography`, `spacing`). |
 | 2 | `fonts` | `figma-sync-fonts` | `FigmaSyncFonts` | Detect Google vs local fonts in the new theme CSS; update `FontContext.tsx`. Reads `vxa fonts:detect`. |
-| 3 | `textUtility` | `figma-sync-text-utility` | `FigmaSyncTextUtility` | Generate `text-vxa.css` responsive text utilities from the Figma "Tailwind CSS Font Classes" collection. |
-| 4a | `baseComponents` (discover, `unit === null`) | `figma-sync-base-component-discover` | `FigmaSyncBaseComponentDiscover` | List components on the Figma "ShadCN" page, match each to `src/components/vxa/ui/*.tsx`, write `phases.baseComponents.discovered[]`. Runs **once** per pipeline. |
+| 3a | `baseComponents` (discover, `unit === null`) | `figma-sync-base-component-discover` | `FigmaSyncBaseComponentDiscover` | List components on the Figma "ShadCN" page, match each to `src/components/vxa/ui/*.tsx`, write `phases.baseComponents.discovered[]`. Runs **once** per pipeline. |
 | 4b | `baseComponents` (sync, `unit === <Name>`) | `figma-sync-base-component` | `FigmaSyncBaseComponent` | Sync **one** component end-to-end: enumerate variants, extract design context, resolve to closest tokens, update CVA + className strings, screenshot-verify. Dispatched once per unit in `discovered[]`. |
 | 5 | `componentRules` | `generate-component-rules` | `GenerateComponentRules` | Generate `components.instructions.md` from a codebase scan. Idempotent — skips if the file already exists. |
 
@@ -208,7 +206,7 @@ All artifacts that the pipeline writes:
 |---|---|---|
 | `headapps/nextjs-content-sdk/src/styles/themes/brand-*.css` | `tokens` | One per Figma brand mode. Carries `@figmaFileKey` header (used by `audit:generated-css` and stale-state checks). |
 | `headapps/nextjs-content-sdk/src/styles/themes/inline.css` | `tokens` | Tailwind v4 `@theme inline` mappings — bridges `--vxa-*` tokens into Tailwind utility classes. |
-| `headapps/nextjs-content-sdk/src/styles/text-vxa.css` | `textUtility` | Responsive `text-vxa-*` classes generated from the "Tailwind CSS Font Classes" collection. |
+| `headapps/nextjs-content-sdk/src/styles/text-vxa.css` | `textUtility` | Responsive typography utility classes generated from the "Tailwind CSS Font Classes" collection (deprecated — now part of the tokens phase). |
 | `headapps/nextjs-content-sdk/src/contexts/FontContext.tsx` | `fonts` | Updated in place when new Google fonts are detected. |
 | `.github/instructions/design-system/colors.instructions.md` | `tokens` | Auto-regenerated. Cleared on `fileKey` change. |
 | `.github/instructions/design-system/typography.instructions.md` | `tokens` | Auto-regenerated. Cleared on `fileKey` change. |
@@ -270,7 +268,7 @@ Per-orchestration timeline written to `.solution/runs/<runId>.json`.
 |---|---|
 | `audit:token-refs [--root <path>] [--ignore <pattern…>] [--json]` | Scan `src/**/*.{ts,tsx,css}` for unresolved Tailwind tokens and `var(--vxa-*)` refs. Exit 1 on unresolved findings. The default audit gate after `tokens` and `textUtility`. |
 | `audit:theme-parity [--root <path>] [--brand <name…>] [--write-fallbacks] [--log-issues] [--phase <name>] [--source <slug>] [--state-path <path>] [--json] [--strict]` | Cross-brand drift check: find `--vxa-*` tokens missing/zero in one brand while a sibling has a real value, propose fallbacks. With `--write-fallbacks`, writes proposed values back into the brand CSS with a TODO marker. With `--log-issues`, appends one `knownIssues` entry per finding. |
-| `audit:generated-css [--themes] [--text-utility] [--themes-dir <path>] [--text-vxa-path <path>] [--file-key <key>] [--json]` | Validate generated theme CSS and `text-vxa.css` for structural errors. Used as the gate inside `vxa design-system:state set --status complete` for CSS-producing phases. |
+| `audit:generated-css [--themes] [--text-utility] [--themes-dir <path>] [--text-vxa-path <path>] [--file-key <key>] [--json]` | Validate generated theme CSS and text utility CSS for structural errors. Used as the gate inside `vxa design-system:state set --status complete` for CSS-producing phases. |
 | `audit:instruction-docs [--docs-dir <path>] [--themes-dir <path>] [--doc colors\|typography\|spacing …] [--json]` | Verify auto-generated design-system instruction docs have a row for every token in the generated theme CSS. |
 | `audit:theme-css [--input <path>] [--themes-dir <path>] [--themes <names>] [--ignore <names>] [--require-input] [--file-key <key>] [--skip-validation] [--json]` | Lockdown gate: (1) generator header check, (2) byte-for-byte drift check against writer output, (3) CSS structural validation — corruption markers, invalid OKLCH, missing units, missing selectors, dark/light parity. Errors block exit 0; validation warnings are informational. |
 

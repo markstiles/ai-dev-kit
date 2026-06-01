@@ -4,7 +4,7 @@
  * and `--vxa-*` definitions in `themes/brand-*.css`.
  *
  * Targets retro item #6 (silent `destructive` token gap) and item #9
- * (typography rule violations like `text-vxa-sm` + `leading-*`).
+ * (typography rule violations like a typography class + `leading-*`).
  */
 
 import fs from 'fs';
@@ -186,14 +186,14 @@ export function parseVxaVars(css: string): Set<string> {
 
 /**
  * Parse text utility names from a CSS file. Recognizes both:
- *   - Legacy `.text-vxa-foo { ... }` selectors
- *   - Tailwind v4 `@utility text-vxa-foo { ... }` blocks (current generator output)
- * Returns the utility names without the `text-` prefix (e.g. `vxa-base`).
+ *   - Legacy `.text-{name} { ... }` selectors
+ *   - Tailwind v4 `@utility text-{name} { ... }` blocks (current generator output)
+ * Returns the utility names without the `text-` prefix (e.g. `heading-a`, `body-sm`).
  */
 export function parseTextUtilities(css: string): Set<string> {
   const out = new Set<string>();
-  const selectorRe = /\.text-(vxa-[a-z0-9-]+)\s*\{/gi;
-  const utilityRe = /@utility\s+text-(vxa-[a-z0-9-]+)\s*\{/gi;
+  const selectorRe = /\.text-([a-z][a-z0-9-]+)\s*\{/gi;
+  const utilityRe = /@utility\s+text-([a-z][a-z0-9-]+)\s*\{/gi;
   let m: RegExpExecArray | null;
   while ((m = selectorRe.exec(css)) !== null) out.add(m[1].toLowerCase());
   while ((m = utilityRe.exec(css)) !== null) out.add(m[1].toLowerCase());
@@ -215,10 +215,11 @@ const VAR_REF_RE = /var\(\s*--vxa-([a-z0-9][a-z0-9-]*)\s*\)/gi;
 const CLASSNAME_BLOCK_RE = /(?:className|class)\s*=\s*(?:"([^"]+)"|'([^']+)'|\{`([^`]+)`\})/g;
 // Plain string literals inside cn(...) / clsx(...) / classnames(...) helper calls.
 // We capture each string arg individually so a typography-rule check sees
-// the same `text-vxa-* leading-*` collisions as a direct className literal.
+// the same typography class + `leading-*` collisions as a direct className literal.
 const CN_HELPER_RE = /\b(?:cn|clsx|classnames|tw)\s*\(([^)]*)\)/g;
 const CN_STRING_ARG_RE = /"([^"]+)"|'([^']+)'|`([^`]+)`/g;
-const TEXT_VXA_LEADING_RE = /text-vxa-[a-z0-9-]+/;
+// Match any text utility that maps to a font-size (detected by presence in text utility CSS)
+const TEXT_UTILITY_LEADING_RE = /text-[a-z][a-z0-9-]+/;
 const LEADING_RE = /\bleading-[a-z0-9.-]+/;
 
 interface CollectedRef {
@@ -298,12 +299,12 @@ function collectRefs(file: string, src: string) {
   }
 
   const checkTypoBlock = (block: string, idx: number) => {
-    if (TEXT_VXA_LEADING_RE.test(block) && LEADING_RE.test(block)) {
+    if (TEXT_UTILITY_LEADING_RE.test(block) && LEADING_RE.test(block)) {
       typoViolations.push({ snippet: block.trim().slice(0, 120), file, line: lineNumber(src, idx) });
     }
   };
 
-  // Typography rule (item #9): className strings combining text-vxa-* with leading-*.
+  // Typography rule (item #9): className strings combining a text utility with leading-*.
   CLASSNAME_BLOCK_RE.lastIndex = 0;
   while ((m = CLASSNAME_BLOCK_RE.exec(src)) !== null) {
     checkTypoBlock(m[1] || m[2] || m[3] || '', m.index);
@@ -352,6 +353,12 @@ export function auditTokenRefs(opts: AuditOptions): AuditResult {
   if (fs.existsSync(textVxaPath)) {
     for (const t of parseTextUtilities(fs.readFileSync(textVxaPath, 'utf8'))) textUtilities.add(t);
   }
+  // Also seed from @theme inline --text-vxa-* declarations in inline.css.
+  // Tailwind v4 generates utility classes from @theme variables at build time,
+  // so a --text-vxa-foo entry in inline.css is sufficient to resolve text-vxa-foo.
+  if (themeNamespaces['text']) {
+    for (const name of themeNamespaces['text']) textUtilities.add(name);
+  }
 
   // Walk source
   const files: string[] = [];
@@ -380,7 +387,10 @@ export function auditTokenRefs(opts: AuditOptions): AuditResult {
     for (const ref of classRefs) {
       if (isBuiltinToken(ref.name)) continue;
 
-      // Special case: text-vxa-* — must exist in text-vxa.css utility set.
+      // Special case: text utilities — must exist in text utility CSS set.
+      if (ref.prefix === 'text' && textUtilities.has(ref.name)) {
+        continue;
+      }
       if (ref.prefix === 'text' && ref.name.startsWith('vxa-')) {
         if (!textUtilities.has(ref.name)) {
           flag({
@@ -388,7 +398,7 @@ export function auditTokenRefs(opts: AuditOptions): AuditResult {
             token: `${ref.prefix}-${ref.name}`,
             file: path.relative(root, ref.file),
             line: ref.line,
-            hint: `No matching .text-${ref.name} rule in src/styles/text-vxa.css`,
+            hint: `No matching .text-${ref.name} rule in text utility CSS`,
           });
         }
         continue;
@@ -427,7 +437,7 @@ export function auditTokenRefs(opts: AuditOptions): AuditResult {
         token: v.snippet,
         file: path.relative(root, v.file),
         line: v.line,
-        hint: `text-vxa-* utilities already include line-height; remove the leading-* class`,
+        hint: `typography utilities may already include line-height; remove the leading-* class or verify in typography.instructions.md`,
       });
     }
   }

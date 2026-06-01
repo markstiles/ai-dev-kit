@@ -127,13 +127,13 @@ export function collectDeclarations(
     }
   }
 
-  // Post-process: inject text-vxa responsive font-size + line-height clamp()
+  // Post-process: inject responsive text utility font-size + line-height clamp()
   // declarations derived from the "Tailwind CSS Font Classes" collection.
   if (!darkColorsOnly) {
     injectTextVxaDeclarations(out, doc, themeName, options);
   }
 
-  // Post-process: inject computed --vxa-font-size-{name}-fluid clamp() variables
+  // Post-process: inject computed --vxa-font-size-{name} clamp() variables
   // for any min/max pairs discovered in the declarations above.
   injectFluidClampDeclarations(out, doc, options);
 
@@ -148,7 +148,7 @@ export function collectDeclarations(
  * Scan the collected declarations for `--vxa-font-size-{name}-min` /
  * `--vxa-font-size-{name}-max` pairs, read the `breakpoint/sm` and
  * `breakpoint/xl` viewport widths from the token document, and push a
- * computed `--vxa-font-size-{name}-fluid: clamp(...)` declaration for each
+ * computed `--vxa-font-size-{name}: clamp(...)` declaration for each
  * complete pair.
  *
  * The injection is skipped silently when breakpoint vars are absent (e.g.
@@ -197,7 +197,7 @@ function injectFluidClampDeclarations(
     decls.push({
       group: 'Typography — Font Sizes',
       groupOrder: 61,
-      property: `--vxa-font-size-${baseName}-fluid`,
+      property: `--vxa-font-size-${baseName}`,
       value: clampValue,
     });
   }
@@ -266,17 +266,24 @@ function injectLineHeightDeclarations(
       const minLhRem = parseFloat(lhMin.value);
       const maxLhRem = parseFloat(lhMax.value);
       if (!isNaN(minLhRem) && !isNaN(maxLhRem)) {
-        decls.push({
-          group: 'Typography — Line Heights',
-          groupOrder: 62,
-          property: `--vxa-line-height-${baseName}-fluid`,
-          value: computeFluidClamp({
-            minSizeRem: minLhRem,
-            maxSizeRem: maxLhRem,
-            minWidthRem,
-            maxWidthRem,
-          }),
+        const clampValue = computeFluidClamp({
+          minSizeRem: minLhRem,
+          maxSizeRem: maxLhRem,
+          minWidthRem,
+          maxWidthRem,
         });
+        if (lhBase) {
+          // Base declaration already exists — update it in-place to avoid a
+          // duplicate property (same pattern as Case 1).
+          lhBase.value = clampValue;
+        } else {
+          decls.push({
+            group: 'Typography — Line Heights',
+            groupOrder: 62,
+            property: `--vxa-line-height-${baseName}`,
+            value: clampValue,
+          });
+        }
       }
     } else if (lhBase) {
       // Case 1: single line-height — replace rem value with unitless ratio.
@@ -299,14 +306,14 @@ function injectLineHeightDeclarations(
 }
 
 /**
- * The well-known name of the Figma collection that maps each text-vxa utility
+ * The well-known name of the Figma collection that maps each text utility
  * size to base-scale font-size / line-height aliases across responsive modes.
  */
 const TEXT_VXA_COLLECTION = 'Tailwind CSS Font Classes';
 
 /**
- * Process the "Tailwind CSS Font Classes" collection to inject text-vxa
- * responsive font-size and line-height declarations.
+ * Process the "Tailwind CSS Font Classes" collection to inject responsive
+ * text utility font-size and line-height declarations.
  *
  * For each fontSize/{size} (and matching lineHeight/{size}) in the collection:
  *   - Resolve the per-mode alias to a raw px value.
@@ -415,6 +422,10 @@ function injectTextVxaDeclarations(
     }
   };
 
+  // Track which lineHeight/* names were paired with a fontSize/* so orphans
+  // can be processed in a second pass below.
+  const pairedLineHeights = new Set<string>();
+
   // Process fontSize/* and lineHeight/* in the collection.
   for (const [varName, variable] of Object.entries(collection.variables)) {
     if (!varName.startsWith('fontSize/')) continue;
@@ -441,6 +452,33 @@ function injectTextVxaDeclarations(
     const lhXs = resolveToRem(lhVar, xsModeId);
     const lhMd = resolveToRem(lhVar, mdModeId);
     const lhXl = resolveToRem(lhVar, xlModeId);
+    if (lhXs === null || lhMd === null || lhXl === null) continue;
+
+    pairedLineHeights.add(sizeName);
+    emitClampTriple(
+      '--vxa-line-height-',
+      sizeName,
+      'Typography \u2014 Text VXA',
+      66,
+      lhXs,
+      lhMd,
+      lhXl
+    );
+  }
+
+  // Second pass: emit clamp triples for any lineHeight/* variables that have
+  // no matching fontSize/* (e.g. lineHeight/vxa-2xs). The inline emitter emits
+  // --leading-{name}: var(--vxa-line-height-{name}) for these via the category
+  // mapper, so the brand CSS must define --vxa-line-height-{name} or the audit
+  // will report an unresolved reference.
+  for (const [varName, variable] of Object.entries(collection.variables)) {
+    if (!varName.startsWith('lineHeight/')) continue;
+    const sizeName = varName.slice('lineHeight/'.length);
+    if (pairedLineHeights.has(sizeName)) continue; // already handled above
+
+    const lhXs = resolveToRem(variable, xsModeId);
+    const lhMd = resolveToRem(variable, mdModeId);
+    const lhXl = resolveToRem(variable, xlModeId);
     if (lhXs === null || lhMd === null || lhXl === null) continue;
 
     emitClampTriple(

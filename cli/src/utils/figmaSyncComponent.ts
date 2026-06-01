@@ -106,7 +106,7 @@ export interface SyncPlanVariant {
 export interface ClosestTokenSubstitution {
   /** Original value as supplied by the design context. */
   from: string;
-  /** Tailwind class that was emitted (`bg-primary`, `p-4`, `text-vxa-sm`, …). */
+  /** Tailwind class that was emitted (`bg-primary`, `p-4`, `text-heading-a`, …). */
   to: string;
   /** Distance metric (lower = closer). 0 = exact match. */
   distance: number;
@@ -232,9 +232,9 @@ interface ScalarToken {
 }
 
 interface TextUtility {
-  /** Class name (e.g. 'vxa-sm'). */
+  /** Class name suffix (e.g. 'heading-a', 'body-sm'). */
   name: string;
-  /** Resolved font-size in px (from --vxa-font-size-{X}). */
+  /** Resolved font-size in px. */
   fontSizePx: number;
   /** Optional line-height in px (informational). */
   lineHeightPx: number | null;
@@ -345,13 +345,13 @@ export function loadDefinedTokens(themeRoot: string): DefinedTokens {
   }
 
   // ----- Text utilities -----
-  // Parse `text-vxa.css` for `@utility text-vxa-X { font-size: var(--vxa-font-size-X); ... }`
+  // Parse text utility CSS for `@utility text-{name} { font-size: var(--vxa-font-size-{name}); ... }`
   const textVxaPath = path.join(themeRoot, 'src', 'styles', 'text-vxa.css');
   const textUtilities: TextUtility[] = [];
   if (fs.existsSync(textVxaPath)) {
     const text = fs.readFileSync(textVxaPath, 'utf8');
-    // Match the first @utility block per name; ignore nested @media variants.
-    const re = /@utility\s+text-(vxa-[a-z0-9-]+)\s*\{([^}]*)\}/gi;
+    // Match @utility text-{name} blocks — prefix-agnostic
+    const re = /@utility\s+text-([a-z][a-z0-9-]*)\s*\{([^}]*)\}/gi;
     let m: RegExpExecArray | null;
     const seen = new Set<string>();
     while ((m = re.exec(text)) !== null) {
@@ -621,7 +621,7 @@ function resolveVariant(
         value: `font-size: ${ref.value}px`,
         property: ref.property,
         variant: variant.name,
-        reason: 'no text-vxa-* utilities found',
+        reason: 'no typography utilities found',
       });
       continue;
     }

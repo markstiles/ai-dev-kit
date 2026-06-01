@@ -145,9 +145,9 @@ When the component needs **custom** rich text formatting that differs from the g
 ```typescript
 <div className={cn(
   'prose max-w-none',
-  'prose-p:text-body-base-fluid prose-p:text-current',
+  'prose-p:text-{name} prose-p:text-current',   // replace {name} with token from typography.instructions.md
   'prose-ol:list-decimal prose-ol:pl-6',
-  'prose-li:text-body-base-fluid prose-li:text-current prose-li:mb-3',
+  'prose-li:text-{name} prose-li:text-current prose-li:mb-3',
   '[&_ol_ol]:list-[lower-alpha] [&_ol_ol]:pl-4',
 )}>
   <RichText field={fields.text} />
@@ -160,13 +160,15 @@ The `@tailwindcss/typography` plugin (loaded in `globals.css`) provides `prose-*
 
 | Modifier | Target | Example |
 |---|---|---|
-| `prose-p:` | `<p>` tags | `prose-p:text-body-base-fluid` |
-| `prose-h1:` through `prose-h6:` | Headings | `prose-h2:text-heading-b-fluid` |
+| `prose-p:` | `<p>` tags | `prose-p:text-{name}` |
+| `prose-h1:` through `prose-h6:` | Headings | `prose-h2:text-{name}` |
 | `prose-ol:` | `<ol>` tags | `prose-ol:list-decimal` |
 | `prose-ul:` | `<ul>` tags | `prose-ul:list-disc` |
-| `prose-li:` | `<li>` tags | `prose-li:text-body-base-fluid` |
+| `prose-li:` | `<li>` tags | `prose-li:text-{name}` |
 | `prose-a:` | `<a>` tags | `prose-a:underline` |
 | `prose-strong:` | `<strong>` tags | `prose-strong:text-inherit` |
+
+> Replace `{name}` with the appropriate typography token from the project's `typography.instructions.md`. Token names vary per project.
 
 For **nested elements** or cases `prose-*` modifiers don't cover (e.g., nested list levels, CSS counters), use Tailwind's arbitrary CSS selector syntax:
 
@@ -200,16 +202,22 @@ const { bgClass, textClass } = getColorClassNamesCva(colorScheme);
 ```
 
 ## Field Validation Patterns
-The fields object should be validated at the start of the component. If the fields object is null, meaning no fields are available, the component should return the `NoDataFallback` component from `@/components/vxa/ui/fallback/NoDataFallback`.
+The fields object should be validated at the start of the component. If `fields` is `undefined` — meaning the component has no datasource item assigned in Sitecore — return `NoDataFallback`.
 
-If an individual field within the fields object is optional, create a check for the field object to determine if it is null or if the page is in editing mode before rendering the field. Provide fallback values for the fields when the value is null with the double pipe `||` so a value is available and there aren't runtime errors.
+`NoDataFallback` renders nothing in live mode and shows an author-friendly hint in page editing mode: *"<ComponentName> requires a datasource item assigned. Please assign a datasource item to edit the content."* This ensures content authors can see and fix unassigned datasources without breaking the live page.
 
-### Example : Fields Fallback
 ```typescript
+import { NoDataFallback } from '@/components/vxa/ui/fallback/NoDataFallback';
+
+// At the top of the variant, before any field access:
 if (!fields) {
   return <NoDataFallback componentName="ComponentNameDefault" isPageEditing={isPageEditing} />;
 }
 ```
+
+Pass the full variant name as `componentName` so the editing hint is specific (e.g., `"HeroDefault"`, `"PromoVariantName"`).
+
+Individual optional fields within `fields` use conditional rendering — `NoDataFallback` is only for the case where the entire `fields` object is missing.
 
 ### Layout Service Data Structure Validation
 Field values are accessed via `.value` property. For example: `fields.title.value`.
@@ -281,7 +289,7 @@ export const ComponentNameDefault: React.FC<ComponentNameProps> = (props) => {
     <section
       data-component="ComponentNameDefault"
       className={cn(
-        '@container max-w-480 rounded-default mx-auto p-6 w-full bg-background text-foreground',
+        '@container max-w-xl rounded-default mx-auto p-6 w-full bg-background text-foreground',
         bgClass, textClass, params?.styles
       )}
     >
