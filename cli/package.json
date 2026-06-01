@@ -21,6 +21,7 @@
     "test:coverage": "jest --coverage"
   },
   "dependencies": {
+    "@kontent-ai/management-sdk": "^8.5.1",
     "@types/cheerio": "^0.22.35",
     "axios": "^1.6.0",
     "chalk": "^4.1.2",

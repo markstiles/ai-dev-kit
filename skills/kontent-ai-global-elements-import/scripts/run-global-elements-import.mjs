@@ -3,10 +3,15 @@
 import { createHash } from 'crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
+import { buildLocaleRelativePath } from './global-elements-core.mjs';
 import { createKontentImportClient } from '../../kontent-ai-import/scripts/import-kontent-client.mjs';
 
 const FIELD_IDS = {
   allPurpose: {
+    images: 'c8960f1a-331e-4e06-b246-442b659c5fcb',
+    link: 'e61fa478-2633-46ed-8d93-86238e32ee3a',
+    textsPlain: 'ae873e13-a39b-495f-b965-a2088c9a376e',
+    textsRich: '157f7f76-bd1d-4e47-a653-177058fdd6db',
     nested: '2a70b1ef-8043-42a4-941e-006e3a5ee4b2',
   },
   link: {
@@ -25,6 +30,7 @@ const FIELD_IDS = {
   image: {
     url: '4e54caf9-3631-4fa0-93c4-acc9c23dc3a6',
     alt: '30e8fe7d-0a37-4d0a-ac34-e1a3f20634f5',
+    title: '865dadcb-cad8-47e5-8aff-f47cdb7d1d16',
   },
   textPlain: {
     text: '4b9b86bf-9c9c-4d13-99bf-10f23a5825aa',
@@ -36,11 +42,22 @@ const FIELD_IDS = {
 
 const TYPE_IDS = {
   link: 'd101c06c-da3b-4787-917c-fb9bf8f2ce33',
+  image: '736459eb-dcf0-4908-a837-ce410923509a',
   linkGroup: 'ba104fc6-1ecf-49df-a09c-11789f3bda8a',
+  textRich: 'bd8e5b42-96f2-4fe6-9ee2-8e7fda83cd7a',
 };
 
 let defaultLanguageId = null;
 let knownLocalePrefixes = new Set(['master']);
+let debugTrace = [];
+
+function traceStep(stage, detail = {}) {
+  debugTrace.push({
+    at: new Date().toISOString(),
+    stage,
+    ...detail,
+  });
+}
 
 function parseArgs(argv) {
   const result = {};
@@ -81,6 +98,30 @@ function normaliseScope(value) {
 
 function normaliseText(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
+}
+
+function escapeHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildRichTextHtml(source) {
+  const rawValue = String(source?.text || source?.html || source?.htmlValue || source?.value || '').trim();
+  if (!rawValue) {
+    return '';
+  }
+
+  const paragraphs = rawValue
+    .replace(/\r\n/g, '\n')
+    .split(/\n\s*\n+/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean)
+    .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, '<br>')}</p>`);
+
+  return paragraphs.join('');
 }
 
 function normaliseUrl(value) {
@@ -227,6 +268,21 @@ function findLinkMatchByLabel(source, candidates = []) {
   return candidates.find((candidate) => normaliseText(candidate?.label || candidate?.gtmName).toLowerCase() === sourceLabel) || null;
 }
 
+function candidateNameMatchesSourceLink(source, candidate) {
+  const sourceLabel = normaliseText(source?.label || source?.gtmName).toLowerCase();
+  if (!sourceLabel) {
+    return true;
+  }
+
+  const candidateName = normaliseText(candidate?.name).toLowerCase();
+  if (!candidateName) {
+    return true;
+  }
+
+  const trailingSegment = candidateName.split(' - ').at(-1) || candidateName;
+  return trailingSegment === sourceLabel;
+}
+
 function collectSourceGroupUrls(source = {}) {
   const urls = [
     ...(Array.isArray(source?.links) ? source.links : []),
@@ -351,6 +407,10 @@ function buildDryRunId(prefix, seed) {
   return `dry-run-${prefix}-${digest}`;
 }
 
+function isDryRunItemId(value) {
+  return /^dry-run-/i.test(String(value || ''));
+}
+
 function loadSystem(siteRoot) {
   const systemPath = join(siteRoot, 'kontent-ai-system.json');
   return JSON.parse(readFileSync(systemPath, 'utf8'));
@@ -368,6 +428,47 @@ function getErrorStatus(error) {
   return error?.response?.status || error?.request?.res?.statusCode || error?.status || null;
 }
 
+function annotateError(error, context) {
+  const note = normaliseText(context);
+  if (!note) {
+    return error;
+  }
+
+  if (error?.response?.data && typeof error.response.data === 'object') {
+    const baseMessage = String(error.response.data.message || error.message || '').trim();
+    error.response.data.message = baseMessage ? `${note}: ${baseMessage}` : note;
+  }
+
+  const baseErrorMessage = String(error?.message || '').trim();
+  error.message = baseErrorMessage ? `${note}: ${baseErrorMessage}` : note;
+  return error;
+}
+
+function getFieldName(fieldId) {
+  const fieldMap = {
+    [FIELD_IDS.allPurpose.images]: 'All purpose images',
+    [FIELD_IDS.allPurpose.link]: 'All purpose link',
+    [FIELD_IDS.allPurpose.textsPlain]: 'All purpose textsPlain',
+    [FIELD_IDS.allPurpose.textsRich]: 'All purpose textsRich',
+    [FIELD_IDS.link.label]: 'Link label',
+    [FIELD_IDS.link.urlExternal]: 'Link external URL',
+    [FIELD_IDS.link.gtmName]: 'Link GTM name',
+    [FIELD_IDS.link.gtmContext]: 'Link GTM context',
+    [FIELD_IDS.linkGroup.title]: 'Link Group title',
+    [FIELD_IDS.linkGroup.detailLink]: 'Link Group detailLink refs',
+    [FIELD_IDS.linkGroup.image]: 'Link Group image refs',
+    [FIELD_IDS.linkGroup.links]: 'Link Group links refs',
+    [FIELD_IDS.linkGroup.groups]: 'Link Group groups refs',
+    [FIELD_IDS.textPlain.text]: 'Text plain text',
+    [FIELD_IDS.textRich.text]: 'Text rich text',
+    [FIELD_IDS.image.url]: 'Image URL',
+    [FIELD_IDS.image.alt]: 'Image alt',
+    [FIELD_IDS.image.title]: 'Image title',
+  };
+
+  return fieldMap[fieldId] || fieldId || 'unknown field';
+}
+
 function getErrorMessage(error) {
   const baseMessage = String(error?.response?.data?.message || error?.message || '').trim();
   const validationErrors = Array.isArray(error?.response?.data?.validation_errors)
@@ -383,20 +484,32 @@ function getErrorMessage(error) {
   return [baseMessage, ...validationErrors].filter(Boolean).join(' | ');
 }
 
+function waitForRetry(ms) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 async function upsertVariantWithRetry(client, itemId, languageId, elements, options = {}) {
   const sourceLanguageId = Object.prototype.hasOwnProperty.call(options, 'sourceLanguageId')
     ? options.sourceLanguageId
     : (defaultLanguageId || undefined);
-  try {
-    return await client.upsertVariant({ itemId, languageId, elements, sourceLanguageId });
-  } catch (error) {
-    const message = String(error?.response?.data?.message || error?.message || '');
-    if (!/published|new version/i.test(message)) {
-      throw error;
-    }
+  const context = options.context;
 
-    await client.createNewVersion(itemId, languageId);
-    return client.upsertVariant({ itemId, languageId, elements, sourceLanguageId });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      return await client.upsertVariant({ itemId, languageId, elements, sourceLanguageId });
+    } catch (error) {
+      const message = String(error?.response?.data?.message || error?.message || '');
+      if (!/published|new version/i.test(message) || attempt === 3) {
+        throw annotateError(error, context);
+      }
+
+      client.clearVariantCache?.(itemId, languageId);
+      await client.createNewVersion(itemId, languageId);
+      client.clearVariantCache?.(itemId, languageId);
+      await waitForRetry(300 * (attempt + 1));
+    }
   }
 }
 
@@ -417,6 +530,18 @@ function getElementValueWithFallback(primaryMap, fallbackMap, elementId) {
   return normaliseText(getElementRawValue(fallbackMap, elementId));
 }
 
+async function getVariantElementMaps(client, itemId, languageId, fallbackLanguageId = defaultLanguageId) {
+  const variantResult = await client.getLanguageVariant(itemId, languageId);
+  const fallbackResult = (!variantResult.exists && fallbackLanguageId && fallbackLanguageId !== languageId)
+    ? await client.getLanguageVariant(itemId, fallbackLanguageId)
+    : null;
+
+  return {
+    elementMap: variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {}),
+    fallbackElementMap: fallbackResult?.elementMap || {},
+  };
+}
+
 function toReferenceArray(value) {
   if (Array.isArray(value)) {
     return value;
@@ -431,6 +556,9 @@ function getTargetTypeName(typeId) {
   if (typeId === TYPE_IDS.link) {
     return 'Link';
   }
+  if (typeId === TYPE_IDS.image) {
+    return 'Image';
+  }
   if (typeId === TYPE_IDS.linkGroup) {
     return 'Link Group';
   }
@@ -443,7 +571,12 @@ async function buildReferencedTarget(client, ref, languageId) {
     return null;
   }
 
-  const item = await client.getContentItem(refId);
+  let item;
+  try {
+    item = await client.getContentItem(refId);
+  } catch (error) {
+    throw annotateError(error, `Hydrate referenced target ${refId}`);
+  }
   if (!item?.id) {
     return null;
   }
@@ -462,38 +595,91 @@ async function buildReferencedTarget(client, ref, languageId) {
   };
 
   if (item.type?.id === TYPE_IDS.linkGroup) {
-    const variantResult = await client.getLanguageVariant(refId, languageId);
-    const fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
-      ? await client.getLanguageVariant(refId, defaultLanguageId)
-      : null;
+    let variantResult;
+    let fallbackResult;
+    try {
+      variantResult = await client.getLanguageVariant(refId, languageId);
+      fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
+        ? await client.getLanguageVariant(refId, defaultLanguageId)
+        : null;
+    } catch (error) {
+      throw annotateError(error, `Hydrate Link Group ${item.name} (${refId})`);
+    }
     const elementMap = variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {});
     target.title = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.linkGroup.title);
   }
 
   if (item.type?.id === TYPE_IDS.link) {
-    const variantResult = await client.getLanguageVariant(refId, languageId);
-    const fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
-      ? await client.getLanguageVariant(refId, defaultLanguageId)
-      : null;
+    let variantResult;
+    let fallbackResult;
+    try {
+      variantResult = await client.getLanguageVariant(refId, languageId);
+      fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
+        ? await client.getLanguageVariant(refId, defaultLanguageId)
+        : null;
+    } catch (error) {
+      throw annotateError(error, `Hydrate Link ${item.name} (${refId})`);
+    }
     const elementMap = variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {});
     target.label = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.link.label);
     target.href = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.link.urlExternal);
+  }
+
+  if (item.type?.id === TYPE_IDS.image) {
+    let variantResult;
+    let fallbackResult;
+    try {
+      variantResult = await client.getLanguageVariant(refId, languageId);
+      fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
+        ? await client.getLanguageVariant(refId, defaultLanguageId)
+        : null;
+    } catch (error) {
+      throw annotateError(error, `Hydrate Image ${item.name} (${refId})`);
+    }
+    const elementMap = variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {});
+    target.title = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.image.title);
+    target.label = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.image.alt);
+    target.href = getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.image.url);
+    target.src = target.href;
   }
 
   return target;
 }
 
 async function hydrateLinkGroupTarget(client, itemId, languageId, target = {}) {
+  if (/^dry-run-/i.test(String(itemId || ''))) {
+    return {
+      ...target,
+      id: itemId,
+      type: target?.type || 'Link Group',
+      detailLinks: Array.isArray(target?.detailLinks) ? target.detailLinks : [],
+      links: Array.isArray(target?.links) ? target.links : [],
+      images: Array.isArray(target?.images) ? target.images : [],
+      groups: Array.isArray(target?.groups) ? target.groups : [],
+    };
+  }
+
   const variantResult = await client.getLanguageVariant(itemId, languageId);
   const fallbackResult = (!variantResult.exists && defaultLanguageId && defaultLanguageId !== languageId)
     ? await client.getLanguageVariant(itemId, defaultLanguageId)
     : null;
   const elementMap = variantResult.exists ? variantResult.elementMap : (fallbackResult?.elementMap || {});
 
-  const [detailLinks, links, groups] = await Promise.all([
-    Promise.all(toReferenceArray(getElementRawValue(elementMap, FIELD_IDS.linkGroup.detailLink)).map((ref) => buildReferencedTarget(client, ref, languageId))),
-    Promise.all(toReferenceArray(getElementRawValue(elementMap, FIELD_IDS.linkGroup.links)).map((ref) => buildReferencedTarget(client, ref, languageId))),
-    Promise.all(toReferenceArray(getElementRawValue(elementMap, FIELD_IDS.linkGroup.groups)).map((ref) => buildReferencedTarget(client, ref, languageId))),
+  const hydrateRefs = async (fieldId) => {
+    try {
+      return await Promise.all(
+        toReferenceArray(getElementRawValue(elementMap, fieldId)).map((ref) => buildReferencedTarget(client, ref, languageId))
+      );
+    } catch (error) {
+      throw annotateError(error, `Hydrate ${target?.name || itemId} -> ${getFieldName(fieldId)}`);
+    }
+  };
+
+  const [detailLinks, links, images, groups] = await Promise.all([
+    hydrateRefs(FIELD_IDS.linkGroup.detailLink),
+    hydrateRefs(FIELD_IDS.linkGroup.links),
+    hydrateRefs(FIELD_IDS.linkGroup.image),
+    hydrateRefs(FIELD_IDS.linkGroup.groups),
   ]);
 
   return {
@@ -503,51 +689,182 @@ async function hydrateLinkGroupTarget(client, itemId, languageId, target = {}) {
     title: normaliseText(target?.title || getElementValueWithFallback(elementMap, fallbackResult?.elementMap || {}, FIELD_IDS.linkGroup.title)),
     detailLinks: detailLinks.filter(Boolean),
     links: links.filter(Boolean),
+    images: images.filter(Boolean),
     groups: groups.filter(Boolean),
   };
 }
 
 async function updateTextItem({ client, itemId, languageId, source, target, execute, changes, note }) {
+  if (!execute && isDryRunItemId(itemId)) {
+    return;
+  }
+
   const fieldId = target?.type === 'Text - rich' ? FIELD_IDS.textRich.text : FIELD_IDS.textPlain.text;
-  const textValue = normaliseText(source?.text || source?.htmlValue || source?.value);
+  const textValue = target?.type === 'Text - rich'
+    ? buildRichTextHtml(source)
+    : normaliseText(source?.text || source?.htmlValue || source?.value);
+
+  const { elementMap, fallbackElementMap } = await getVariantElementMaps(client, itemId, languageId);
+  const currentText = getElementRawValue(elementMap, fieldId) ?? getElementRawValue(fallbackElementMap, fieldId) ?? '';
+  const hasChanges = target?.type === 'Text - rich'
+    ? String(currentText || '').trim() !== String(textValue || '').trim()
+    : normaliseText(currentText) !== normaliseText(textValue);
+
+  if (!hasChanges) {
+    return;
+  }
+
   changes.push({ type: 'update-text', itemId, languageId, note, source: { text: textValue }, targetType: target?.type || null });
   if (!execute) {
     return;
   }
 
-  await upsertVariantWithRetry(client, itemId, languageId, [buildElement(fieldId, textValue)]);
+  await upsertVariantWithRetry(client, itemId, languageId, [buildElement(fieldId, textValue)], {
+    context: `${note} -> ${getFieldName(fieldId)}`,
+  });
 }
 
 async function updateLinkItem({ client, itemId, languageId, source, execute, changes, note, sourceLanguageId }) {
+  if (!execute && isDryRunItemId(itemId)) {
+    return;
+  }
+
+  const label = normaliseText(source?.label);
+  const href = toAbsoluteForexUrl(source?.href);
+  const gtmName = normaliseText(source?.gtmName);
+  const gtmContext = normaliseText(source?.gtmContext);
   const elements = [
-    buildElement(FIELD_IDS.link.label, normaliseText(source?.label)),
-    buildElement(FIELD_IDS.link.urlExternal, toAbsoluteForexUrl(source?.href)),
-    buildElement(FIELD_IDS.link.gtmName, normaliseText(source?.gtmName)),
-    buildElement(FIELD_IDS.link.gtmContext, normaliseText(source?.gtmContext)),
+    buildElement(FIELD_IDS.link.label, label),
+    buildElement(FIELD_IDS.link.urlExternal, href),
+    buildElement(FIELD_IDS.link.gtmName, gtmName),
+    buildElement(FIELD_IDS.link.gtmContext, gtmContext),
   ];
+
+  const { elementMap, fallbackElementMap } = await getVariantElementMaps(client, itemId, languageId);
+  const currentLabel = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.link.label);
+  const currentHref = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.link.urlExternal);
+  const currentGtmName = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.link.gtmName);
+  const currentGtmContext = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.link.gtmContext);
+  const hasChanges = currentLabel !== label
+    || normaliseUrl(currentHref) !== normaliseUrl(href)
+    || currentGtmName !== gtmName
+    || currentGtmContext !== gtmContext;
+
+  if (!hasChanges) {
+    return;
+  }
 
   changes.push({ type: 'update-link', itemId, languageId, note, source });
   if (!execute) {
     return;
   }
 
-  await upsertVariantWithRetry(client, itemId, languageId, elements, { sourceLanguageId });
+  await upsertVariantWithRetry(client, itemId, languageId, elements, {
+    sourceLanguageId,
+    context: `${note} -> Link fields`,
+  });
 }
 
 async function updateImageItem({ client, itemId, languageId, source, execute, changes, note }) {
-  const imageUrl = normaliseUrl(source?.src || source?.imageSrc);
+  if (!execute && isDryRunItemId(itemId)) {
+    return;
+  }
+
+  const imageUrl = toAbsoluteForexUrl(source?.src || source?.imageSrc);
   const imageAlt = normaliseText(source?.alt || source?.imageAlt);
+  const writeLanguageId = defaultLanguageId || languageId;
   const elements = [
     buildElement(FIELD_IDS.image.url, imageUrl),
     buildElement(FIELD_IDS.image.alt, imageAlt),
+    buildElement(FIELD_IDS.image.title, imageAlt),
   ];
 
-  changes.push({ type: 'update-image', itemId, languageId, note, source: { src: imageUrl, alt: imageAlt } });
+  const { elementMap, fallbackElementMap } = await getVariantElementMaps(client, itemId, writeLanguageId, null);
+  const currentImageUrl = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.image.url);
+  const currentImageAlt = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.image.alt);
+  const currentImageTitle = getElementValueWithFallback(elementMap, fallbackElementMap, FIELD_IDS.image.title);
+  const hasChanges = normaliseUrl(currentImageUrl) !== normaliseUrl(imageUrl)
+    || currentImageAlt !== imageAlt
+    || currentImageTitle !== imageAlt;
+
+  if (!hasChanges) {
+    return;
+  }
+
+  changes.push({
+    type: 'update-image',
+    itemId,
+    languageId,
+    writeLanguageId,
+    note,
+    source: { src: imageUrl, alt: imageAlt },
+  });
   if (!execute) {
     return;
   }
 
-  await upsertVariantWithRetry(client, itemId, languageId, elements);
+  await upsertVariantWithRetry(client, itemId, writeLanguageId, elements, {
+    sourceLanguageId: writeLanguageId === defaultLanguageId ? null : defaultLanguageId || undefined,
+    context: `${note} -> Image fields`,
+  });
+}
+
+async function createImageItem({ client, parentItemId, languageId, source, execute, changes, note }) {
+  const imageUrl = toAbsoluteForexUrl(source?.src || source?.imageSrc);
+  const imageAlt = normaliseText(source?.alt || source?.imageAlt);
+  const parentItem = await client.getContentItem(parentItemId);
+  const itemLabel = imageAlt || extractLastPathSegment(imageUrl) || 'image';
+  const itemCodename = buildScopedCodename('image', `${parentItem?.name || 'group'}_${note}_${itemLabel}`);
+  const existingItem = await client.findItemByCodename(itemCodename);
+
+  if (!execute && existingItem?.type?.id === TYPE_IDS.image) {
+    return {
+      id: existingItem.id,
+      type: 'Image',
+      title: imageAlt,
+      alt: imageAlt,
+      src: imageUrl,
+    };
+  }
+
+  changes.push({ type: 'create-image-item', parentItemId, languageId, note, source: { src: imageUrl, alt: imageAlt } });
+
+  if (!execute) {
+    return {
+      id: buildDryRunId('image', `${note}:${imageAlt || imageUrl}`),
+      type: 'Image',
+      title: imageAlt,
+      alt: imageAlt,
+      src: imageUrl,
+    };
+  }
+
+  const created = existingItem?.type?.id === TYPE_IDS.image
+    ? existingItem
+    : await client.createItem({
+      name: `${normaliseText(parentItem?.name || 'Image')} - ${itemLabel}`,
+      codename: itemCodename,
+      typeId: TYPE_IDS.image,
+      collectionId: parentItem?.collection?.id || null,
+    });
+
+  await updateImageItem({
+    client,
+    itemId: created.id,
+    languageId,
+    source,
+    execute: true,
+    changes,
+    note: `${note} created`,
+  });
+
+  return {
+    id: created.id,
+    type: 'Image',
+    title: imageAlt,
+    alt: imageAlt,
+    src: imageUrl,
+  };
 }
 
 async function createLinkItem({ client, parentItemId, languageId, source, execute, changes, note }) {
@@ -630,6 +947,7 @@ async function createLinkGroupItem({ client, parentItemId, languageId, source, e
     buildElement(FIELD_IDS.linkGroup.title, title),
   ], {
     sourceLanguageId: existingItem ? undefined : null,
+    context: `${note} -> ${getFieldName(FIELD_IDS.linkGroup.title)}`,
   });
 
   return {
@@ -643,6 +961,54 @@ async function createLinkGroupItem({ client, parentItemId, languageId, source, e
   };
 }
 
+async function createRichTextItem({ client, parentItemId, languageId, source, execute, changes, note, slot }) {
+  changes.push({
+    type: 'create-text-item',
+    parentItemId,
+    languageId,
+    note,
+    source: { text: String(source?.html || source?.text || '').slice(0, 200) },
+  });
+
+  if (!execute) {
+    return {
+      id: buildDryRunId('text-rich', `${note}:${slot}:${source?.text || source?.html || ''}`),
+      type: 'Text - rich',
+      text: String(source?.html || source?.text || '').trim(),
+    };
+  }
+
+  const parentItem = await client.getContentItem(parentItemId);
+  const seed = `${note}_${slot}_${source?.text || source?.html || ''}`;
+  const itemCodename = buildScopedCodename('global_footer_rich_text', seed);
+  const existingItem = await client.findItemByCodename(itemCodename);
+  const created = existingItem?.type?.id === TYPE_IDS.textRich
+    ? existingItem
+    : await client.createItem({
+      name: `Footer rich text ${slot} - ${normaliseText(source?.text).slice(0, 48) || 'support block'}`,
+      codename: itemCodename,
+      typeId: TYPE_IDS.textRich,
+      collectionId: parentItem?.collection?.id || null,
+    });
+
+  await updateTextItem({
+    client,
+    itemId: created.id,
+    languageId,
+    source,
+    target: { type: 'Text - rich' },
+    execute: true,
+    changes,
+    note: `${note} created`,
+  });
+
+  return {
+    id: created.id,
+    type: 'Text - rich',
+    text: String(source?.html || source?.text || '').trim(),
+  };
+}
+
 async function syncLinkGroupRefs({ client, itemId, languageId, fieldId, entries, execute, changes, note, type }) {
   changes.push({ type, itemId, languageId, note, count: entries.length });
   if (!execute) {
@@ -651,20 +1017,33 @@ async function syncLinkGroupRefs({ client, itemId, languageId, fieldId, entries,
 
   await upsertVariantWithRetry(client, itemId, languageId, [
     buildElement(fieldId, entries.map((entry) => ({ id: entry.id }))),
-  ]);
+  ], {
+    context: `${note} -> ${getFieldName(fieldId)}`,
+  });
 }
 
-async function ensureLinkTargets({ client, itemId, languageId, sourceItems, targetItems, execute, changes, note, fieldId, refType }) {
+async function ensureLinkTargets({ client, itemId, languageId, sourceItems, targetItems, execute, changes, note, fieldId, refType, preserveUnmatchedTargets = true, allowPositionalFallback = true, requireNameAlignedMatches = false }) {
   const unmatchedTargets = [...(targetItems || [])];
   const nextTargets = [];
 
   for (let index = 0; index < sourceItems.length; index += 1) {
     const sourceItem = sourceItems[index];
-    const urlMatch = findLinkMatchByUrl(sourceItem, unmatchedTargets);
-    const labelMatch = urlMatch ? null : findLinkMatchByLabel(sourceItem, unmatchedTargets);
-    const fallbackTarget = urlMatch || labelMatch || unmatchedTargets[0] || null;
+    const candidatePool = requireNameAlignedMatches
+      ? unmatchedTargets.filter((candidate) => candidateNameMatchesSourceLink(sourceItem, candidate))
+      : unmatchedTargets;
+    const urlMatch = findLinkMatchByUrl(sourceItem, candidatePool);
+    const labelMatch = urlMatch ? null : findLinkMatchByLabel(sourceItem, candidatePool);
+    const fallbackTarget = urlMatch || labelMatch || (allowPositionalFallback ? unmatchedTargets[0] || null : null);
 
     if (fallbackTarget) {
+      await ensureExistingChildVariant({
+        client,
+        itemId: fallbackTarget.id,
+        languageId,
+        execute,
+        changes,
+        note: `${note} ${refType} ${index + 1}`,
+      });
       nextTargets.push(fallbackTarget);
       const matchedIndex = unmatchedTargets.findIndex((candidate) => candidate?.id === fallbackTarget.id);
       if (matchedIndex >= 0) {
@@ -685,7 +1064,9 @@ async function ensureLinkTargets({ client, itemId, languageId, sourceItems, targ
     nextTargets.push(created);
   }
 
-  nextTargets.push(...unmatchedTargets);
+  if (preserveUnmatchedTargets) {
+    nextTargets.push(...unmatchedTargets);
+  }
 
   const refsChanged = nextTargets.length !== (targetItems || []).length
     || nextTargets.some((entry, index) => entry?.id !== (targetItems || [])[index]?.id);
@@ -707,6 +1088,108 @@ async function ensureLinkTargets({ client, itemId, languageId, sourceItems, targ
   return nextTargets;
 }
 
+function shouldCreateDistinctImageTargets() {
+  return true;
+}
+
+async function ensureImageTargets({ client, itemId, languageId, sourceItems, targetItems, execute, changes, note }) {
+  if (shouldCreateDistinctImageTargets()) {
+    const nextTargets = [];
+
+    for (let index = 0; index < sourceItems.length; index += 1) {
+      const created = await createImageItem({
+        client,
+        parentItemId: itemId,
+        languageId,
+        source: sourceItems[index],
+        execute,
+        changes,
+        note: `${note} image ${index + 1}`,
+      });
+      nextTargets.push(created);
+    }
+
+    const refsChanged = nextTargets.length !== (targetItems || []).length
+      || nextTargets.some((entry, index) => entry?.id !== (targetItems || [])[index]?.id);
+
+    if (refsChanged) {
+      await syncLinkGroupRefs({
+        client,
+        itemId,
+        languageId,
+        fieldId: FIELD_IDS.linkGroup.image,
+        entries: nextTargets,
+        execute,
+        changes,
+        note,
+        type: 'update-link-group-image-refs',
+      });
+    }
+
+    return nextTargets;
+  }
+
+  const unmatchedTargets = [...(targetItems || [])];
+  const nextTargets = [];
+
+  for (let index = 0; index < sourceItems.length; index += 1) {
+    const sourceItem = sourceItems[index];
+    const sourceUrl = normaliseUrl(sourceItem?.src || sourceItem?.imageSrc);
+    const sourceAlt = normaliseText(sourceItem?.alt || sourceItem?.imageAlt);
+    const matchedTarget = unmatchedTargets.find((candidate) =>
+      normaliseUrl(candidate?.src || candidate?.href) === sourceUrl
+      || normaliseText(candidate?.alt || candidate?.label || candidate?.title) === sourceAlt
+    ) || null;
+
+    const positionalFallback = matchedTarget
+      ? null
+      : (unmatchedTargets.length === (sourceItems.length - index) || unmatchedTargets.length === 1
+        ? unmatchedTargets[0] || null
+        : null);
+
+    const resolvedTarget = matchedTarget || positionalFallback;
+
+    if (resolvedTarget) {
+      nextTargets.push(resolvedTarget);
+      const matchedIndex = unmatchedTargets.findIndex((candidate) => candidate?.id === resolvedTarget.id);
+      if (matchedIndex >= 0) {
+        unmatchedTargets.splice(matchedIndex, 1);
+      }
+      continue;
+    }
+
+    const created = await createImageItem({
+      client,
+      parentItemId: itemId,
+      languageId,
+      source: sourceItem,
+      execute,
+      changes,
+      note: `${note} image ${index + 1}`,
+    });
+    nextTargets.push(created);
+  }
+
+  const refsChanged = nextTargets.length !== (targetItems || []).length
+    || nextTargets.some((entry, index) => entry?.id !== (targetItems || [])[index]?.id);
+
+  if (refsChanged) {
+    await syncLinkGroupRefs({
+      client,
+      itemId,
+      languageId,
+      fieldId: FIELD_IDS.linkGroup.image,
+      entries: nextTargets,
+      execute,
+      changes,
+      note,
+      type: 'update-link-group-image-refs',
+    });
+  }
+
+  return nextTargets;
+}
+
 async function ensureGroupTargets({ client, itemId, languageId, sourceItems, targetItems, execute, changes, note }) {
   const unmatchedTargets = [...(targetItems || [])];
   const nextTargets = [];
@@ -715,9 +1198,19 @@ async function ensureGroupTargets({ client, itemId, languageId, sourceItems, tar
     const sourceItem = sourceItems[index];
     const urlMatch = findLinkGroupMatchByUrl(sourceItem, unmatchedTargets);
     const titleMatch = urlMatch ? null : findNestedGroupMatch(sourceItem?.title || sourceItem?.label, unmatchedTargets);
-    const fallbackTarget = urlMatch || titleMatch || unmatchedTargets[0] || null;
+    const sourceHasIdentity = Boolean(normaliseText(sourceItem?.title || sourceItem?.label))
+      || collectSourceGroupUrls(sourceItem).length > 0;
+    const fallbackTarget = urlMatch || titleMatch || (!sourceHasIdentity ? unmatchedTargets[0] || null : null);
 
     if (fallbackTarget) {
+      await ensureExistingChildVariant({
+        client,
+        itemId: fallbackTarget.id,
+        languageId,
+        execute,
+        changes,
+        note: `${note} subgroup ${index + 1}`,
+      });
       nextTargets.push(fallbackTarget);
       const matchedIndex = unmatchedTargets.findIndex((candidate) => candidate?.id === fallbackTarget.id);
       if (matchedIndex >= 0) {
@@ -761,39 +1254,74 @@ async function ensureGroupTargets({ client, itemId, languageId, sourceItems, tar
 }
 
 async function updateMegamenuTemplateGroup({ client, itemId, languageId, source, target, execute, changes, blocked, note }) {
+  traceStep('megamenu:start', { note, itemId, title: normaliseText(source?.title), execute });
   const title = normaliseText(source?.title);
-  if (title) {
+  if (title && normaliseText(target?.title) !== title) {
     changes.push({ type: 'update-link-group', itemId, languageId, note, title });
     if (execute) {
-      await upsertVariantWithRetry(client, itemId, languageId, [buildElement(FIELD_IDS.linkGroup.title, title)]);
+      try {
+        await upsertVariantWithRetry(client, itemId, languageId, [buildElement(FIELD_IDS.linkGroup.title, title)], {
+          context: `${note} -> ${getFieldName(FIELD_IDS.linkGroup.title)}`,
+        });
+      } catch (error) {
+        throw annotateError(error, `${note} -> update megamenu title`);
+      }
     }
   }
 
   const templateGroups = Array.isArray(target?.groups) ? target.groups : [];
-  const iconGroup = templateGroups.find((entry) => /icon links/i.test(entry.name || '')) || templateGroups[0] || null;
   const promoGroup = templateGroups.find((entry) => /promo/i.test(entry.name || '')) || null;
+  const iconGroup = templateGroups.find((entry) => /icon links/i.test(entry.name || ''))
+    || templateGroups.find((entry) => entry.id !== promoGroup?.id && !/promo/i.test(entry.name || ''))
+    || null;
   const nestedGroups = templateGroups.filter((entry) => entry.id !== iconGroup?.id && entry.id !== promoGroup?.id);
+  const directLinks = Array.isArray(source?.links) ? source.links : [];
   const explicitIconLinks = Array.isArray(source?.iconLinks) ? source.iconLinks : [];
   const fallbackIconLinks = explicitIconLinks.length > 0
     ? explicitIconLinks
-    : (iconGroup && Array.isArray(source?.promoLinks) && source.promoLinks.some((entry) => entry?.imageSrc || entry?.imageAlt)
-      ? source.promoLinks
-      : []);
-  const promoLinks = explicitIconLinks.length > 0 ? (Array.isArray(source?.promoLinks) ? source.promoLinks : []) : [];
+    : (directLinks.length > 0
+      ? directLinks
+      : (iconGroup && Array.isArray(source?.promoLinks) && source.promoLinks.some((entry) => entry?.imageSrc || entry?.imageAlt)
+        ? source.promoLinks
+        : []));
+  const promoLinks = Array.isArray(source?.promoLinks) ? source.promoLinks : [];
   const subgroupTitleLinkCandidates = explicitIconLinks.length > 0 ? explicitIconLinks : fallbackIconLinks;
+  const iconGroupSource = {
+    title: iconGroup?.title || '',
+    links: fallbackIconLinks,
+    promoLinks: promoGroup ? [] : promoLinks,
+  };
+  const shouldProcessIconGroup = Boolean(iconGroup) && hasRenderableGroupContent(iconGroupSource);
+  const promoGroupSource = { title: promoGroup?.title || '', promoLinks };
+  const shouldProcessPromoGroup = Boolean(promoGroup) && hasRenderableGroupContent(promoGroupSource);
 
-  if (iconGroup) {
-    await updateLinkGroup({
+  if (shouldProcessIconGroup) {
+    await ensureExistingChildVariant({
       client,
       itemId: iconGroup.id,
       languageId,
-      source: { title: iconGroup.title || '', links: fallbackIconLinks },
-      target: iconGroup,
       execute,
       changes,
-      blocked,
       note: `${note} icon links`,
     });
+    traceStep('megamenu:icon-group:start', { note, itemId: iconGroup.id });
+    try {
+      await updateLinkGroup({
+        client,
+        itemId: iconGroup.id,
+        languageId,
+        source: iconGroupSource,
+        target: iconGroup,
+        execute,
+        changes,
+        blocked,
+        note: `${note} icon links`,
+      });
+      traceStep('megamenu:icon-group:done', { note, itemId: iconGroup.id });
+    } catch (error) {
+      traceStep('megamenu:icon-group:error', { note, itemId: iconGroup.id, error: getErrorMessage(error) || error.message || 'Unknown error' });
+      throw annotateError(error, `${note} -> icon links group`);
+    }
   } else if (fallbackIconLinks.length > 0) {
     blocked.push({ type: 'group-overflow', itemId, note: `${note} icon links`, sourceCount: fallbackIconLinks.length, targetCount: 0 });
   }
@@ -841,57 +1369,113 @@ async function updateMegamenuTemplateGroup({ client, itemId, languageId, source,
     || nextTemplateGroups.some((entry, index) => entry?.id !== templateGroups[index]?.id);
 
   if (templateGroupRefsChanged) {
-    await syncLinkGroupRefs({
-      client,
-      itemId,
-      languageId,
-      fieldId: FIELD_IDS.linkGroup.groups,
-      entries: nextTemplateGroups,
-      execute,
-      changes,
-      note,
-      type: 'update-link-group-group-refs',
-    });
+    traceStep('megamenu:template-group-refs:start', { note, itemId, count: nextTemplateGroups.length });
+    try {
+      await syncLinkGroupRefs({
+        client,
+        itemId,
+        languageId,
+        fieldId: FIELD_IDS.linkGroup.groups,
+        entries: nextTemplateGroups,
+        execute,
+        changes,
+        note,
+        type: 'update-link-group-group-refs',
+      });
+      traceStep('megamenu:template-group-refs:done', { note, itemId, count: nextTemplateGroups.length });
+    } catch (error) {
+      traceStep('megamenu:template-group-refs:error', { note, itemId, error: getErrorMessage(error) || error.message || 'Unknown error' });
+      throw annotateError(error, `${note} -> template group refs`);
+    }
   }
 
   for (let index = 0; index < sourceSubgroups.length; index += 1) {
     const subgroupSource = source.subgroups[index] || {};
-    const titleLinkMatch = findTitleLinkMatch(subgroupSource.title, subgroupTitleLinkCandidates);
-    await updateLinkGroup({
+    const targetNestedGroup = ensuredNestedGroups[index];
+    const supportsDetailLink = Array.isArray(targetNestedGroup?.detailLinks) && targetNestedGroup.detailLinks.length > 0;
+    const titleLinkMatch = supportsDetailLink
+      ? findTitleLinkMatch(subgroupSource.title, subgroupTitleLinkCandidates)
+      : null;
+    await ensureExistingChildVariant({
       client,
-      itemId: ensuredNestedGroups[index].id,
+      itemId: targetNestedGroup?.id,
       languageId,
-      source: {
-        ...subgroupSource,
-        promoLinks: titleLinkMatch ? [titleLinkMatch] : (Array.isArray(subgroupSource?.promoLinks) ? subgroupSource.promoLinks : []),
-      },
-      target: ensuredNestedGroups[index],
       execute,
       changes,
-      blocked,
       note: `${note} nested column ${index + 1}`,
     });
+    traceStep('megamenu:nested-column:start', { note, itemId: targetNestedGroup?.id || null, index: index + 1, title: normaliseText(subgroupSource?.title) });
+    try {
+      await updateLinkGroup({
+        client,
+        itemId: targetNestedGroup.id,
+        languageId,
+        source: {
+          ...subgroupSource,
+          promoLinks: titleLinkMatch ? [titleLinkMatch] : (Array.isArray(subgroupSource?.promoLinks) ? subgroupSource.promoLinks : []),
+        },
+        target: targetNestedGroup,
+        execute,
+        changes,
+        blocked,
+        note: `${note} nested column ${index + 1}`,
+      });
+      traceStep('megamenu:nested-column:done', { note, itemId: targetNestedGroup?.id || null, index: index + 1 });
+    } catch (error) {
+      traceStep('megamenu:nested-column:error', { note, itemId: targetNestedGroup?.id || null, index: index + 1, error: getErrorMessage(error) || error.message || 'Unknown error' });
+      throw annotateError(error, `${note} -> nested column ${index + 1}`);
+    }
   }
 
-  if (promoGroup) {
-    await updateLinkGroup({
+  if (shouldProcessPromoGroup) {
+    await ensureExistingChildVariant({
       client,
       itemId: promoGroup.id,
       languageId,
-      source: { title: promoGroup.title || '', promoLinks },
-      target: promoGroup,
       execute,
       changes,
-      blocked,
       note: `${note} promo links`,
     });
+    traceStep('megamenu:promo-group:start', { note, itemId: promoGroup.id, count: promoLinks.length });
+    try {
+      await updateLinkGroup({
+        client,
+        itemId: promoGroup.id,
+        languageId,
+        source: promoGroupSource,
+        target: promoGroup,
+        execute,
+        changes,
+        blocked,
+        note: `${note} promo links`,
+      });
+      traceStep('megamenu:promo-group:done', { note, itemId: promoGroup.id, count: promoLinks.length });
+    } catch (error) {
+      traceStep('megamenu:promo-group:error', { note, itemId: promoGroup.id, error: getErrorMessage(error) || error.message || 'Unknown error' });
+      throw annotateError(error, `${note} -> promo links group`);
+    }
   } else if (promoLinks.length > 0) {
     blocked.push({ type: 'detail-link-overflow', itemId, note: `${note} promo links`, sourceCount: promoLinks.length, targetCount: 0 });
   }
 }
 
 async function updateLinkGroup({ client, itemId, languageId, source, target, execute, changes, blocked, note }) {
-  const resolvedTarget = await hydrateLinkGroupTarget(client, itemId, languageId, target);
+  traceStep('link-group:start', { note, itemId, execute, title: normaliseText(source?.title || source?.label) });
+  let resolvedTarget;
+  try {
+    resolvedTarget = await hydrateLinkGroupTarget(client, itemId, languageId, target);
+    traceStep('link-group:hydrate:done', {
+      note,
+      itemId,
+      detailLinks: Array.isArray(resolvedTarget?.detailLinks) ? resolvedTarget.detailLinks.length : 0,
+      links: Array.isArray(resolvedTarget?.links) ? resolvedTarget.links.length : 0,
+      images: Array.isArray(resolvedTarget?.images) ? resolvedTarget.images.length : 0,
+      groups: Array.isArray(resolvedTarget?.groups) ? resolvedTarget.groups.length : 0,
+    });
+  } catch (error) {
+    traceStep('link-group:hydrate:error', { note, itemId, error: getErrorMessage(error) || error.message || 'Unknown error' });
+    throw annotateError(error, `${note} -> hydrate target`);
+  }
   const isLeafSourceGroup = !Array.isArray(source?.subgroups) && !Array.isArray(source?.iconLinks);
   if (resolvedTarget?.groups?.length && isLeafSourceGroup) {
     const matchedGroup = findNestedGroupMatch(source?.title, resolvedTarget.groups);
@@ -927,10 +1511,16 @@ async function updateLinkGroup({ client, itemId, languageId, source, target, exe
   }
 
   const title = Object.prototype.hasOwnProperty.call(source || {}, 'title') ? normaliseText(source?.title) : null;
-  if (title !== null) {
+  if (title !== null && normaliseText(resolvedTarget?.title) !== title) {
     changes.push({ type: 'update-link-group', itemId, languageId, note, title });
     if (execute) {
-      await upsertVariantWithRetry(client, itemId, languageId, [buildElement(FIELD_IDS.linkGroup.title, title)]);
+      try {
+        await upsertVariantWithRetry(client, itemId, languageId, [buildElement(FIELD_IDS.linkGroup.title, title)], {
+          context: `${note} -> ${getFieldName(FIELD_IDS.linkGroup.title)}`,
+        });
+      } catch (error) {
+        throw annotateError(error, `${note} -> update title`);
+      }
     }
   }
 
@@ -940,34 +1530,72 @@ async function updateLinkGroup({ client, itemId, languageId, source, target, exe
       ? [{ src: source.src || source.imageSrc, alt: source.alt || source.imageAlt }]
       : [];
 
-  for (let index = 0; index < Math.min(images.length, resolvedTarget?.images?.length || 0); index += 1) {
-    await updateImageItem({
+  let targetImages;
+  try {
+    traceStep('link-group:image-refs:start', { note, itemId, count: images.length });
+    targetImages = await ensureImageTargets({
       client,
-      itemId: resolvedTarget.images[index].id,
+      itemId,
       languageId,
-      source: images[index],
+      sourceItems: images,
+      targetItems: resolvedTarget?.images || [],
       execute,
       changes,
-      note: `${note} image ${index + 1}`,
+      note,
     });
+    traceStep('link-group:image-refs:done', { note, itemId, count: targetImages.length });
+  } catch (error) {
+    traceStep('link-group:image-refs:error', { note, itemId, error: getErrorMessage(error) || error.message || 'Unknown error' });
+    throw annotateError(error, `${note} -> image refs`);
   }
-  if ((images.length || 0) > (resolvedTarget?.images?.length || 0)) {
-    blocked.push({ type: 'image-overflow', itemId, note, sourceCount: images.length, targetCount: resolvedTarget?.images?.length || 0 });
+
+  for (let index = 0; index < images.length; index += 1) {
+    try {
+      await updateImageItem({
+        client,
+        itemId: targetImages[index].id,
+        languageId,
+        source: images[index],
+        execute,
+        changes,
+        note: `${note} image ${index + 1}`,
+      });
+    } catch (error) {
+      throw annotateError(error, `${note} -> image ${index + 1}`);
+    }
+  }
+  if ((images.length || 0) > (targetImages?.length || 0)) {
+    blocked.push({ type: 'image-overflow', itemId, note, sourceCount: images.length, targetCount: targetImages?.length || 0 });
   }
 
   const detailLinks = Array.isArray(source?.promoLinks) ? source.promoLinks : [];
-  const targetDetailLinks = await ensureLinkTargets({
-    client,
-    itemId,
-    languageId,
-    sourceItems: detailLinks,
-    targetItems: resolvedTarget?.detailLinks || [],
-    execute,
-    changes,
-    note,
-    fieldId: FIELD_IDS.linkGroup.detailLink,
-    refType: 'detail-link',
-  });
+  const hasAuthoritativeLinkList = /^Umbrella - (Language selector|Left links)\b/i.test(note || '');
+  const preserveUnmatchedTargets = !hasAuthoritativeLinkList;
+  const allowPositionalFallback = !hasAuthoritativeLinkList;
+  const requireNameAlignedMatches = hasAuthoritativeLinkList;
+  let targetDetailLinks;
+  try {
+    traceStep('link-group:detail-link-refs:start', { note, itemId, count: detailLinks.length });
+    targetDetailLinks = await ensureLinkTargets({
+      client,
+      itemId,
+      languageId,
+      sourceItems: detailLinks,
+      targetItems: resolvedTarget?.detailLinks || [],
+      execute,
+      changes,
+      note,
+      fieldId: FIELD_IDS.linkGroup.detailLink,
+      refType: 'detail-link',
+      preserveUnmatchedTargets,
+      allowPositionalFallback,
+      requireNameAlignedMatches,
+    });
+    traceStep('link-group:detail-link-refs:done', { note, itemId, count: targetDetailLinks.length });
+  } catch (error) {
+    traceStep('link-group:detail-link-refs:error', { note, itemId, error: getErrorMessage(error) || error.message || 'Unknown error' });
+    throw annotateError(error, `${note} -> detail link refs`);
+  }
   for (let index = 0; index < detailLinks.length; index += 1) {
     await updateLinkItem({
       client,
@@ -981,28 +1609,46 @@ async function updateLinkGroup({ client, itemId, languageId, source, target, exe
   }
 
   const links = Array.isArray(source?.links) ? source.links : [];
-  const targetLinks = await ensureLinkTargets({
-    client,
-    itemId,
-    languageId,
-    sourceItems: links,
-    targetItems: resolvedTarget?.links || [],
-    execute,
-    changes,
-    note,
-    fieldId: FIELD_IDS.linkGroup.links,
-    refType: 'link',
-  });
-  for (let index = 0; index < links.length; index += 1) {
-    await updateLinkItem({
+  let targetLinks;
+  try {
+    traceStep('link-group:link-refs:start', { note, itemId, count: links.length });
+    targetLinks = await ensureLinkTargets({
       client,
-      itemId: targetLinks[index].id,
+      itemId,
       languageId,
-      source: links[index],
+      sourceItems: links,
+      targetItems: resolvedTarget?.links || [],
       execute,
       changes,
-      note: `${note} link ${index + 1}`,
+      note,
+      fieldId: FIELD_IDS.linkGroup.links,
+      refType: 'link',
+      preserveUnmatchedTargets,
+      allowPositionalFallback,
+      requireNameAlignedMatches,
     });
+    traceStep('link-group:link-refs:done', { note, itemId, count: targetLinks.length });
+  } catch (error) {
+    traceStep('link-group:link-refs:error', { note, itemId, error: getErrorMessage(error) || error.message || 'Unknown error' });
+    throw annotateError(error, `${note} -> link refs`);
+  }
+  for (let index = 0; index < links.length; index += 1) {
+    try {
+      traceStep('link-group:link-update:start', { note, itemId: targetLinks[index].id, index: index + 1, label: normaliseText(links[index]?.label) });
+      await updateLinkItem({
+        client,
+        itemId: targetLinks[index].id,
+        languageId,
+        source: links[index],
+        execute,
+        changes,
+        note: `${note} link ${index + 1}`,
+      });
+      traceStep('link-group:link-update:done', { note, itemId: targetLinks[index].id, index: index + 1, label: normaliseText(links[index]?.label) });
+    } catch (error) {
+      traceStep('link-group:link-update:error', { note, itemId: targetLinks[index]?.id || null, index: index + 1, label: normaliseText(links[index]?.label), error: getErrorMessage(error) || error.message || 'Unknown error' });
+      throw annotateError(error, `${note} -> link ${index + 1}`);
+    }
   }
 
   const groups = (Array.isArray(source?.subgroups) ? source.subgroups : []).filter(hasRenderableGroupContent);
@@ -1177,6 +1823,47 @@ async function insertOverflowLinkGroupLinks({ client, groupItemId, languageId, c
   ]);
 }
 
+async function insertOverflowRootRichTexts({ client, rootItemId, languageId, createdIds, execute, changes, note }) {
+  if (!createdIds.length) {
+    return;
+  }
+
+  let variantState = await client.getLanguageVariant(rootItemId, languageId);
+  if (!variantState.exists && defaultLanguageId && defaultLanguageId !== languageId) {
+    variantState = await client.getLanguageVariant(rootItemId, defaultLanguageId);
+  }
+  const beforeRefs = Array.isArray(getElementRaw(variantState, FIELD_IDS.allPurpose.textsRich))
+    ? getElementRaw(variantState, FIELD_IDS.allPurpose.textsRich)
+    : [];
+  const seenIds = new Set(beforeRefs.map((entry) => entry?.id).filter(Boolean));
+  const afterRefs = [...beforeRefs];
+
+  for (const createdId of createdIds) {
+    if (!seenIds.has(createdId)) {
+      seenIds.add(createdId);
+      afterRefs.push({ id: createdId });
+    }
+  }
+
+  changes.push({
+    type: 'insert-footer-rich-text-refs',
+    rootItemId,
+    languageId,
+    createdIds,
+    beforeCount: beforeRefs.length,
+    afterCount: afterRefs.length,
+    note,
+  });
+
+  if (!execute) {
+    return;
+  }
+
+  await upsertVariantWithRetry(client, rootItemId, languageId, [
+    buildElement(FIELD_IDS.allPurpose.textsRich, afterRefs),
+  ]);
+}
+
 function recordSkippedOperation(blocked, group, operation) {
   const action = operation.action;
   if (action === 'report-only' || action === 'review-direct-value' || action === 'leave-unused-slot' || action === 'no-op') {
@@ -1347,6 +2034,24 @@ async function executeFooterOperation({ client, operation, group, languageId, ex
       };
     }
 
+    if (group.sectionName === 'Footer rich text support blocks') {
+      const created = await createRichTextItem({
+        client,
+        parentItemId: group.targetItemId,
+        languageId,
+        source: operation.source,
+        execute,
+        changes,
+        note: 'Footer rich text support blocks',
+        slot: operation.slot,
+      });
+
+      return {
+        kind: 'footer-root-rich-text',
+        createdId: created?.id || null,
+      };
+    }
+
     blocked.push({ type: 'unsupported-overflow', group: group.groupName, section: group.sectionName, slot: operation.slot });
     return null;
   }
@@ -1444,15 +2149,9 @@ function normaliseHeaderOrderedLinkOperations(group) {
 
 function normaliseHeaderLogoOperations(group) {
   const operations = Array.isArray(group?.operations) ? group.operations : [];
-  const primaryLogoSource = operations.find((operation) => operation?.source?.src || operation?.source?.imageSrc)?.source || null;
 
   return operations.map((operation) => {
-    const targetName = operation?.target?.name || '';
-    if (/^Header logo - FOREX\.com by StoneX white$/i.test(targetName) && primaryLogoSource) {
-      return cloneOperationWith({ action: 'update-existing-slot', source: primaryLogoSource }, operation);
-    }
-
-    return operation;
+    return cloneOperationWith({ action: 'leave-unused-slot', source: null }, operation);
   });
 }
 
@@ -1468,7 +2167,7 @@ function normalisePlanGroup(group) {
     };
   }
 
-  if (group.sectionName === 'Header logo groups') {
+  if (group.sectionName === 'Header logo groups' || group.sectionName === 'Header logos') {
     return {
       ...group,
       operations: normaliseHeaderLogoOperations(group),
@@ -1539,6 +2238,30 @@ async function executeHeaderPlan({ plan, client, languageId, execute, changes, b
   const headerGroups = (plan.groups || []).filter((group) => getPlanGroupScope(group) === 'header');
   const createdHeaderOverflowIds = [];
 
+  const ensuredMegamenuTargetIds = new Set();
+  for (const group of headerGroups) {
+    if (!/^header-megamenu-nav-/i.test(normaliseText(group?.groupName))) {
+      continue;
+    }
+
+    for (const operation of group.operations || []) {
+      const targetItemId = operation?.target?.id;
+      if (!targetItemId || ensuredMegamenuTargetIds.has(targetItemId)) {
+        continue;
+      }
+
+      ensuredMegamenuTargetIds.add(targetItemId);
+      await ensureRootVariant({
+        client,
+        itemId: targetItemId,
+        languageId,
+        execute,
+        changes,
+        label: normaliseText(group?.sectionName || group?.groupName || 'Header megamenu'),
+      });
+    }
+  }
+
   await executeScopedGroups({
     scope: 'header',
     groups: headerGroups,
@@ -1584,6 +2307,7 @@ async function executeFooterPlan({ plan, client, languageId, execute, changes, b
   const footerGroups = (plan.groups || []).filter((group) => getPlanGroupScope(group) === 'footer');
   const createdFooterTopLevelLinkIds = [];
   const createdFooterUtilityLinkIdsByParent = new Map();
+  const createdFooterRichTextIds = [];
 
   await executeScopedGroups({
     scope: 'footer',
@@ -1602,6 +2326,10 @@ async function executeFooterPlan({ plan, client, languageId, execute, changes, b
         const existing = createdFooterUtilityLinkIdsByParent.get(createdResult.parentGroupId) || [];
         existing.push(createdResult.createdId);
         createdFooterUtilityLinkIdsByParent.set(createdResult.parentGroupId, existing);
+      }
+
+      if (createdResult?.kind === 'footer-root-rich-text' && createdResult.createdId) {
+        createdFooterRichTextIds.push(createdResult.createdId);
       }
     },
   });
@@ -1653,6 +2381,30 @@ async function executeFooterPlan({ plan, client, languageId, execute, changes, b
       });
     }
   }
+
+  if (createdFooterRichTextIds.length > 0) {
+    try {
+      await insertOverflowRootRichTexts({
+        client,
+        rootItemId: plan.targets?.footer?.itemId,
+        languageId,
+        createdIds: createdFooterRichTextIds,
+        execute,
+        changes,
+        note: 'Footer rich text support blocks',
+      });
+    } catch (error) {
+      blocked.push({
+        type: 'execution-blocked',
+        action: 'insert-footer-rich-text-refs',
+        group: 'footer',
+        section: 'Footer rich text support blocks',
+        slot: null,
+        status: getErrorStatus(error),
+        reason: getErrorMessage(error) || 'Unknown error',
+      });
+    }
+  }
 }
 
 async function executeOtherPlanGroups({ plan, client, languageId, execute, changes, blocked }) {
@@ -1697,11 +2449,44 @@ async function ensureRootVariant({ client, itemId, languageId, execute, changes,
   });
 }
 
+async function ensureExistingChildVariant({ client, itemId, languageId, execute, changes, note }) {
+  if (!itemId || !languageId || !defaultLanguageId || defaultLanguageId === languageId) {
+    return;
+  }
+
+  const existing = await client.getLanguageVariant(itemId, languageId);
+  if (existing.exists) {
+    return;
+  }
+
+  changes.push({
+    type: 'ensure-root-variant',
+    itemId,
+    languageId,
+    sourceLanguageId: defaultLanguageId,
+    note: `${note} variant created from master`,
+  });
+
+  if (!execute) {
+    return;
+  }
+
+  await client.ensureVariantFromLanguage({
+    itemId,
+    languageId,
+    sourceLanguageId: defaultLanguageId,
+  });
+}
+
 async function main() {
+  debugTrace = [];
   const args = parseArgs(process.argv.slice(2));
   const siteRoot = resolve(ensureArg(args['site-root'], 'site-root'));
   const localeCode = ensureArg(args.locale, 'locale');
-  const planPath = resolve(args['plan-file'] || join(siteRoot, 'locales', localeCode, 'import-tests', 'global-elements-about-us-plan.json'));
+  const planPath = resolve(
+    args['plan-file'] ||
+      join(siteRoot, buildLocaleRelativePath(localeCode, 'import-tests', 'global-elements-about-us-plan.json'))
+  );
   const execute = Boolean(args.execute);
   const scope = normaliseScope(args.scope);
   setKnownLocalePrefixes(loadSiteManifest(siteRoot));
@@ -1786,13 +2571,24 @@ async function main() {
     blocked,
   };
 
+  const traceLog = {
+    generatedAt: log.generatedAt,
+    mode: log.mode,
+    scope: log.scope,
+    locale: log.locale,
+    planFile: log.planFile,
+    trace: debugTrace,
+  };
+
   const outputDir = dirname(planPath);
   if (!existsSync(outputDir)) {
     mkdirSync(outputDir, { recursive: true });
   }
   const scopeSuffix = scope === 'all' ? '' : `-${scope}`;
   const outputPath = join(outputDir, `global-elements-about-us${scopeSuffix}-${execute ? 'execution' : 'dry-run'}.json`);
+  const tracePath = join(outputDir, `global-elements-about-us${scopeSuffix}-${execute ? 'execution' : 'dry-run'}-trace.json`);
   writeFileSync(outputPath, JSON.stringify(log, null, 2), 'utf8');
+  writeFileSync(tracePath, JSON.stringify(traceLog, null, 2), 'utf8');
 
   console.log(`Global elements import ${execute ? 'execution' : 'dry-run'} written to ${outputPath}`);
   console.log(`changes=${changes.length} blocked=${blocked.length}`);
