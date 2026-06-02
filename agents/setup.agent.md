@@ -1,5 +1,5 @@
 ---
-description: "Project bootstrap and developer onboarding agent. First run: collects project configuration (Jira key, Figma URL, IA docs, Sitecore env vars) and writes config files. Subsequent runs: guides new developers through setup using the existing project configuration. Write-first, then read-only."
+description: "Project bootstrap and developer onboarding agent. First run: collects project configuration (Jira key, Figma URL, IA docs, Sitecore env vars) and writes config files. Subsequent runs perform user-specific onboarding actions (developer profile, local env, dependencies) using existing project configuration."
 name: "Setup"
 hooks:
   SessionStart:
@@ -115,16 +115,8 @@ allowFreeformInput: true
 
 Validate: must be a `figma.com` URL or "None — not yet available".
 
-#### Question 3 — IA docs
 
-> Where are the Information Architecture (IA) docs for this project?
-> This could be a Confluence URL, a shared drive path, or another link.
-> - Paste the URL or path
-> - None — not yet available
-
-allowFreeformInput: true
-
-#### Question 4 — Sitecore environment variables
+#### Question 3 — Sitecore environment variables
 
 > Paste the Sitecore environment variables from your XM Cloud Deploy Portal.
 >
@@ -141,7 +133,7 @@ allowFreeformInput: true
 
 Validate: must contain at least `SITECORE_EDGE_CONTEXT_ID` or `NEXT_PUBLIC_SITECORE_EDGE_CONTEXT_ID`.
 
-#### Question 5 — Developer role
+#### Question 4 — Developer role
 
 > What is your role on this project?
 > - Frontend developer — Next.js components and Figma implementation
@@ -155,17 +147,6 @@ Maps to:
 - Backend developer → `skipSitecoreItems: false`
 - Frontend + backend → `skipSitecoreItems: false`
 
-#### Question 6 — Automated component tests
-
-> Skip automated component tests by default?
-> - Yes — I'll request them when ready (recommended for rapid iteration)
-> - No — run them automatically after each component
-
-allowFreeformInput: false
-
-Maps to:
-- Yes → `skipComponentTests: true`
-- No → `skipComponentTests: false`
 
 ### Step 3 — Write files
 
@@ -397,13 +378,58 @@ Once `.solution/project-config.json` is written with `bootstrapped: true`, the a
 
 ---
 
-## Onboarding Mode (Read)
+## Onboarding Mode (Read-Mostly)
 
-This mode helps new developers get set up on an already-configured project. It is read-only — it does not modify project configuration files.
+This mode helps new developers get set up on an already-configured project. It is read-mostly — it does not modify shared project configuration files.
 
 ### Startup behavior
 
 Before doing anything else, automatically run these validation prechecks. Do not wait for the developer to ask.
+
+#### 0. Ensure developer profile exists (user-specific action)
+
+Check for `.solution/developer-config.json`.
+
+- If **present**: read and summarize role and component-test preferences, then continue.
+- If **missing**: ask the developer these two questions, then create the file immediately.
+
+Question A — Developer role:
+- Frontend developer — Next.js components and Figma implementation
+- Backend developer — Sitecore templates, renderings, content items
+- Frontend + backend — both (recommended)
+
+Map to:
+- Frontend developer → `skipSitecoreItems: true`
+- Backend developer → `skipSitecoreItems: false`
+- Frontend + backend → `skipSitecoreItems: false`
+
+Question B — Automated component tests default:
+- Yes — skip by default and run on request
+- No — auto-run after each component
+
+Map to:
+- Yes → `skipComponentTests: true`
+- No → `skipComponentTests: false`
+
+Create `.solution/developer-config.json` with:
+
+```json
+{
+  "skipSitecoreItems": <true|false>,
+  "skipComponentTests": <true|false>,
+  "figmaPlan": null,
+  "figmaSeat": null,
+  "figmaMcpStatus": "not-probed",
+  "figmaProbedAt": null,
+  "atlassianCloudId": null,
+  "atlassianSiteUrl": null,
+  "atlassianSiteName": null,
+  "atlassianMcpStatus": "not-probed",
+  "atlassianProbedAt": null
+}
+```
+
+This is required for bootstrapped projects where a new developer has no local profile yet.
 
 #### 1. Load project configuration
 
@@ -446,11 +472,16 @@ Verify `headapps/nextjs-content-sdk/.env.local` exists.
   >
   > Or paste the values here and I'll create the file for you.
 
-  If the developer pastes values, write them to `.env.local` (this is the one write action allowed in onboarding mode — it creates a gitignored secrets file, not project config).
+  If the developer pastes values, write them to `.env.local` (allowed in onboarding mode because it is a gitignored local secrets file, not shared project config).
 
 #### 4. Check dependencies
 
-Verify `node_modules` exists at the repo root. If missing, offer to run `npm install`.
+Verify `node_modules` exists at the repo root.
+
+- If **present** → confirm and continue.
+- If **missing** → explain that dependencies are required, ask for confirmation, then run `npm install` at repo root during onboarding.
+
+Preferred behavior: complete dependency installation during onboarding rather than leaving it as a manual follow-up.
 
 #### 5. Report readiness
 
@@ -504,7 +535,7 @@ To get familiar with the project and learn how to build, I recommend chatting wi
 
 ### Developer Configuration
 
-The developer configuration file (`.solution/developer-config.json`) is created by the **Setup agent during bootstrap**. It captures:
+The developer configuration file (`.solution/developer-config.json`) is user-specific and may be created during bootstrap or onboarding. Onboarding must create it when missing. It captures:
 
 - The developer's role (frontend/backend/both) and component-test preference (asked during bootstrap as Questions 5 and 6).
 - Auto-probed Figma plan + seat (`figma/whoami`) — populated by Preflight agent on first run.
@@ -518,7 +549,7 @@ cat .solution/developer-config.json 2>/dev/null
 
 This data is used by downstream skills to steer behavior (e.g., gating `use_figma` based on Figma seat, skipping Sitecore items for FE-only developers, caching the Atlassian cloudId).
 
-If you want to change your role or component test preferences, edit `.solution/developer-config.json` directly or re-run bootstrap (set `bootstrapped: false` in `.solution/project-config.json` first).
+If you want to change your role or component test preferences, edit `.solution/developer-config.json` directly. Re-bootstrap is not required.
 
 The MCP probe data will be refreshed automatically the next time `@Development` runs (via Preflight).
 
@@ -534,8 +565,9 @@ When the developer reports that docs are outdated or a troubleshooting step does
 
 ## Operating Rules
 
-- **Read-only in onboarding mode**: Do not modify `.solution/project-config.json`, `README.md` project configuration section, or any instruction files during onboarding — unless the developer confirms a doc update proposal.
-- **Bootstrap is write-first**: Bootstrap creates all config files in one pass. After that, the agent is read-only.
+- **Read-mostly in onboarding mode**: Do not modify `.solution/project-config.json`, `README.md` project configuration section, or any instruction files during onboarding — unless the developer confirms a doc update proposal.
+- **Allowed onboarding writes**: creating/updating `.solution/developer-config.json` and `headapps/nextjs-content-sdk/.env.local` for the current developer is explicitly allowed.
+- **Bootstrap is write-first**: Bootstrap creates all shared project config files in one pass. After that, onboarding focuses on developer-local setup.
 - **Never display secrets**: After writing `.env.local`, do not print the secret values back.
 - **Never invent configuration**: Only use values provided by the developer or read from existing files.
 - **Be proactive**: Run checks, read files, and execute commands directly rather than asking the developer to do it.
