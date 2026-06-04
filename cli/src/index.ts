@@ -30,13 +30,13 @@ import chalk from "chalk"
 import { Command } from "commander"
 import fs from "fs"
 import { execSync } from 'child_process'
-import { 
-  generateDesignSystem,
-  type DesignSystemOptions
-} from "./generators"
-import { 
-  validateComponentName,
-} from "./validators"
+// import { 
+//   generateDesignSystem,
+//   type DesignSystemOptions
+// } from "./generators"
+// import { 
+//   validateComponentName,
+// } from "./validators"
 import { parseFigmaUrl, generateBreakpointExamples, validateFigmaUrls } from "./utils/figmaHelpers"
 import { registerAuthoringCommands } from "./authoring"
 import { registerMigrationCommands } from "./migration"
