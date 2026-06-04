@@ -18,6 +18,23 @@ import chalk from 'chalk';
 import type { ExportDefinition, SiteManifest, Locale } from '../types';
 import { crawlSite, type CrawlConfig } from './site-crawler';
 
+interface AnalyzerRules {
+  ignorePaths?: string[];
+}
+
+function loadAnalyzerIgnorePaths(siteDir: string): string[] {
+  const analyzerRulesPath = path.join(siteDir, 'kontent-ai-analyzer-rules.json');
+  if (!fs.existsSync(analyzerRulesPath)) return [];
+
+  try {
+    const raw = fs.readFileSync(analyzerRulesPath, 'utf-8');
+    const rules = JSON.parse(raw) as AnalyzerRules;
+    return Array.isArray(rules.ignorePaths) ? rules.ignorePaths.filter((value): value is string => typeof value === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 // ─── Site Directory Context ──────────────────────────────────────────────────
 
 /** Filename for the site manifest within a site folder */
@@ -124,6 +141,7 @@ export async function runExport(def: ExportDefinition, defPath: string, manifest
 
   const siteDir = path.dirname(defPath);
   const baseUrl = `${manifest.protocol}://${manifest.domain}`;
+  const ignorePathPatterns = loadAnalyzerIgnorePaths(siteDir);
 
   // Initialize the connector
   const connector = createConnector(def.source.connectorType, def.source.config as unknown as import('../connectors/types').ConnectorConfig);
@@ -154,6 +172,7 @@ export async function runExport(def: ExportDefinition, defPath: string, manifest
           const crawlConfig: CrawlConfig = {
             domain: baseUrl,
             pathPrefix,
+            ignorePathPatterns,
             outputDir,
             downloadMedia: def.formats.includes('media'),
             concurrency: (def.source.config.concurrency as number) || 3,
