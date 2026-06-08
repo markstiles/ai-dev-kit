@@ -38,6 +38,8 @@ export interface CrawlConfig {
   domain: string;
   /** URL path prefix filter, e.g. "/fr-be" */
   pathPrefix: string;
+  /** Site-relative path patterns that should never be enqueued for crawl */
+  ignorePathPatterns?: string[];
   /** Local folder to save output (locale-level, e.g. migration/<site>/data/<locale>) */
   outputDir: string;
   /** Download media assets (images, documents) */
@@ -103,7 +105,7 @@ function getMediaDir(outputDir: string): string {
 // ─── Sitemap ─────────────────────────────────────────────────────────────────
 
 /** Fetch and parse sitemap.xml for initial link discovery */
-export async function getSitemapLinks(domain: string, pathPrefix: string): Promise<Map<string, LinkStatus>> {
+export async function getSitemapLinks(domain: string, pathPrefix: string, ignorePathPatterns: string[] = []): Promise<Map<string, LinkStatus>> {
   const links = new Map<string, LinkStatus>();
 
   // Try sitemap.xml at the path prefix first, then at the root
@@ -137,7 +139,7 @@ export async function getSitemapLinks(domain: string, pathPrefix: string): Promi
             const child$ = cheerio.load(childResponse.data, { xmlMode: true });
             child$('url loc').each((_, el) => {
               const href = normalizeUrlToPath($(el).text().trim(), domain);
-              if (href && shouldIncludePath(href, pathPrefix)) {
+              if (href && shouldIncludePath(href, pathPrefix, ignorePathPatterns)) {
                 links.set(href, 'pending');
               }
             });
@@ -150,7 +152,7 @@ export async function getSitemapLinks(domain: string, pathPrefix: string): Promi
       // Parse direct URL entries
       $('url loc').each((_, el) => {
         const href = normalizeUrlToPath($(el).text().trim(), domain);
-        if (href && shouldIncludePath(href, pathPrefix)) {
+        if (href && shouldIncludePath(href, pathPrefix, ignorePathPatterns)) {
           links.set(href, 'pending');
         }
       });
@@ -196,11 +198,48 @@ function normalizeUrlToPath(url: string, domain: string): string | null {
   return href;
 }
 
+function stripPathPrefix(href: string, pathPrefix: string): string {
+  if (!pathPrefix) return href;
+
+  const normalizedPrefix = pathPrefix.endsWith('/') && pathPrefix !== '/'
+    ? pathPrefix.slice(0, -1)
+    : pathPrefix;
+
+  if (href === normalizedPrefix) return '/';
+  if (href.startsWith(`${normalizedPrefix}/`)) return href.slice(normalizedPrefix.length) || '/';
+
+  return href;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[|\\{}()[\]^$+?.]/g, '\\$&');
+}
+
+function matchesIgnorePattern(href: string, pathPrefix: string, ignorePathPatterns: string[]): boolean {
+  if (ignorePathPatterns.length === 0) return false;
+
+  const siteRelativeHref = stripPathPrefix(href, pathPrefix);
+
+  return ignorePathPatterns.some((pattern) => {
+    const normalizedPattern = pattern.trim();
+    if (!normalizedPattern) return false;
+
+    const matcher = new RegExp(`^${escapeRegExp(normalizedPattern).replace(/\*/g, '.*')}$`);
+    return matcher.test(siteRelativeHref);
+  });
+}
+
 /** Check if a path should be included based on the path prefix filter */
-function shouldIncludePath(href: string, pathPrefix: string): boolean {
+function shouldIncludePath(href: string, pathPrefix: string, ignorePathPatterns: string[] = []): boolean {
   if (SKIP_PATH_PREFIXES.some(prefix => href.startsWith(prefix))) return false;
+  if (matchesIgnorePattern(href, pathPrefix, ignorePathPatterns)) return false;
   if (!pathPrefix) return true;
-  return href.startsWith(pathPrefix);
+
+  const normalizedPrefix = pathPrefix.endsWith('/') && pathPrefix !== '/'
+    ? pathPrefix.slice(0, -1)
+    : pathPrefix;
+
+  return href === normalizedPrefix || href.startsWith(`${normalizedPrefix}/`);
 }
 
 // ─── Link Extraction ─────────────────────────────────────────────────────────
@@ -383,6 +422,7 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
   const {
     domain,
     pathPrefix,
+    ignorePathPatterns = [],
     outputDir,
     downloadMedia,
     concurrency,
@@ -412,7 +452,7 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
 
   // Phase 1: Discover links from sitemap (or seed with homepage)
   onProgress?.({ totalLinks: 0, processedLinks: 0, currentUrl: 'sitemap.xml', phase: 'sitemap' });
-  const links = await getSitemapLinks(domain, pathPrefix);
+  const links = await getSitemapLinks(domain, pathPrefix, ignorePathPatterns);
 
   if (links.size === 0) {
     // No sitemap available — seed with the homepage
@@ -485,7 +525,7 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
     if (html) {
       const newLinks = extractPageLinks(html, domain);
       for (const link of newLinks) {
-        if (!links.has(link) && shouldIncludePath(link, pathPrefix)) {
+        if (!links.has(link) && shouldIncludePath(link, pathPrefix, ignorePathPatterns)) {
           links.set(link, 'pending');
         }
       }
