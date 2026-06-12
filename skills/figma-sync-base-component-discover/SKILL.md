@@ -1,6 +1,6 @@
 ---
 name: figma-sync-base-component-discover
-description: "Phase 1.8a of the design-system sync pipeline. Discovers base components from the Figma 'ShadCN' page once and populates `phases.baseComponents.discovered` in the state file. Dispatched by the @DesignSystem orchestrator. Do NOT invoke directly."
+description: "Standalone skill — discovers base components on the Figma 'ShadCN' page, matches each to a code file under src/components/vxa/ui/, and populates phases.baseComponents.discovered in the state file. Run before figma-sync-base-component."
 model: sonnet
 effort: medium
 ---

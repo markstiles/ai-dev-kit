@@ -1,6 +1,6 @@
 ---
 name: figma-sync-base-component
-description: "Phase 1.8b of the design-system sync pipeline. Syncs ONE base component end-to-end: enumerate variants, extract design context, resolve tokens, update CVA + className strings, screenshot-verify. Dispatched by the @DesignSystem orchestrator ONCE PER COMPONENT in a fresh subagent. Do NOT invoke directly."
+description: "Standalone skill — syncs ONE base component end-to-end: enumerate variants from Figma, extract design context, resolve tokens, update CVA + className strings, screenshot-verify. Run once per component after figma-sync-base-component-discover has populated the discovered list."
 model: sonnet
 effort: high
 ---
