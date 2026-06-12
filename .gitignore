@@ -53,3 +53,16 @@ hooks/mlflow-tracker.json
 vscode.session.metadata.cache.json
 evaluations/mlartifacts/
 evaluations/scoring/artifacts/
+backups/
+plugins/
+sessions/
+.last-cleanup
+history.jsonl
+policy-limits.json
+settings.json
+cache/
+.credentials.json
+projects/
+file-history/
+mcp-needs-auth-cache.json
+shell-snapshots/
