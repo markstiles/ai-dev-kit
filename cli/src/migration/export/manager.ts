@@ -172,6 +172,19 @@ export async function runExport(def: ExportDefinition, defPath: string, manifest
           const crawlConfig: CrawlConfig = {
             domain: baseUrl,
             pathPrefix,
+            includePathPatterns: Array.isArray(def.source.config.includePathPatterns)
+              ? def.source.config.includePathPatterns as string[]
+              : typeof def.source.config.scopePath === 'string' && def.source.config.scopePath.trim()
+                ? [
+                    def.source.config.scopePath as string,
+                    `${String(def.source.config.scopePath).replace(/\/$/, '')}/*`,
+                  ]
+                : [],
+            seedPaths: Array.isArray(def.source.config.seedPaths)
+              ? def.source.config.seedPaths as string[]
+              : typeof def.source.config.scopePath === 'string' && def.source.config.scopePath.trim()
+                ? [def.source.config.scopePath as string]
+                : [],
             ignorePathPatterns,
             outputDir,
             downloadMedia: def.formats.includes('media'),

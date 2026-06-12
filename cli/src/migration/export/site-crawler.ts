@@ -38,6 +38,10 @@ export interface CrawlConfig {
   domain: string;
   /** URL path prefix filter, e.g. "/fr-be" */
   pathPrefix: string;
+  /** Site-relative path patterns that must be included, e.g. ["/glossary", "/glossary/*"] */
+  includePathPatterns?: string[];
+  /** Site-relative seed paths to enqueue when the crawl should start below the locale root */
+  seedPaths?: string[];
   /** Site-relative path patterns that should never be enqueued for crawl */
   ignorePathPatterns?: string[];
   /** Local folder to save output (locale-level, e.g. migration/<site>/data/<locale>) */
@@ -105,7 +109,12 @@ function getMediaDir(outputDir: string): string {
 // ─── Sitemap ─────────────────────────────────────────────────────────────────
 
 /** Fetch and parse sitemap.xml for initial link discovery */
-export async function getSitemapLinks(domain: string, pathPrefix: string, ignorePathPatterns: string[] = []): Promise<Map<string, LinkStatus>> {
+export async function getSitemapLinks(
+  domain: string,
+  pathPrefix: string,
+  ignorePathPatterns: string[] = [],
+  includePathPatterns: string[] = [],
+): Promise<Map<string, LinkStatus>> {
   const links = new Map<string, LinkStatus>();
 
   // Try sitemap.xml at the path prefix first, then at the root
@@ -139,7 +148,7 @@ export async function getSitemapLinks(domain: string, pathPrefix: string, ignore
             const child$ = cheerio.load(childResponse.data, { xmlMode: true });
             child$('url loc').each((_, el) => {
               const href = normalizeUrlToPath($(el).text().trim(), domain);
-              if (href && shouldIncludePath(href, pathPrefix, ignorePathPatterns)) {
+              if (href && shouldIncludePath(href, pathPrefix, ignorePathPatterns, includePathPatterns)) {
                 links.set(href, 'pending');
               }
             });
@@ -152,7 +161,7 @@ export async function getSitemapLinks(domain: string, pathPrefix: string, ignore
       // Parse direct URL entries
       $('url loc').each((_, el) => {
         const href = normalizeUrlToPath($(el).text().trim(), domain);
-        if (href && shouldIncludePath(href, pathPrefix, ignorePathPatterns)) {
+        if (href && shouldIncludePath(href, pathPrefix, ignorePathPatterns, includePathPatterns)) {
           links.set(href, 'pending');
         }
       });
@@ -229,8 +238,27 @@ function matchesIgnorePattern(href: string, pathPrefix: string, ignorePathPatter
   });
 }
 
+function matchesIncludePattern(href: string, pathPrefix: string, includePathPatterns: string[]): boolean {
+  if (includePathPatterns.length === 0) return true;
+
+  const siteRelativeHref = stripPathPrefix(href, pathPrefix);
+
+  return includePathPatterns.some((pattern) => {
+    const normalizedPattern = pattern.trim();
+    if (!normalizedPattern) return false;
+
+    const matcher = new RegExp(`^${escapeRegExp(normalizedPattern).replace(/\*/g, '.*')}$`);
+    return matcher.test(siteRelativeHref);
+  });
+}
+
 /** Check if a path should be included based on the path prefix filter */
-function shouldIncludePath(href: string, pathPrefix: string, ignorePathPatterns: string[] = []): boolean {
+function shouldIncludePath(
+  href: string,
+  pathPrefix: string,
+  ignorePathPatterns: string[] = [],
+  includePathPatterns: string[] = [],
+): boolean {
   if (SKIP_PATH_PREFIXES.some(prefix => href.startsWith(prefix))) return false;
   if (matchesIgnorePattern(href, pathPrefix, ignorePathPatterns)) return false;
   if (!pathPrefix) return true;
@@ -239,7 +267,43 @@ function shouldIncludePath(href: string, pathPrefix: string, ignorePathPatterns:
     ? pathPrefix.slice(0, -1)
     : pathPrefix;
 
-  return href === normalizedPrefix || href.startsWith(`${normalizedPrefix}/`);
+  const withinPrefix = href === normalizedPrefix || href.startsWith(`${normalizedPrefix}/`);
+  if (!withinPrefix) return false;
+
+  return matchesIncludePattern(href, pathPrefix, includePathPatterns);
+}
+
+function normalizeSeedPath(seedPath: string, pathPrefix: string): string | null {
+  const normalizedSeed = String(seedPath || '').trim();
+  if (!normalizedSeed) {
+    return null;
+  }
+
+  if (normalizedSeed.startsWith(pathPrefix || '/')) {
+    return normalizedSeed;
+  }
+
+  if (!normalizedSeed.startsWith('/')) {
+    return pathPrefix ? `${pathPrefix}/${normalizedSeed}`.replace(/\/+/g, '/') : `/${normalizedSeed}`;
+  }
+
+  if (!pathPrefix || pathPrefix === '/') {
+    return normalizedSeed;
+  }
+
+  return `${pathPrefix}${normalizedSeed === '/' ? '' : normalizedSeed}`;
+}
+
+function getInitialSeedPaths(pathPrefix: string, seedPaths: string[]): string[] {
+  const normalized = seedPaths
+    .map((value) => normalizeSeedPath(value, pathPrefix))
+    .filter((value): value is string => Boolean(value));
+
+  if (normalized.length > 0) {
+    return [...new Set(normalized)];
+  }
+
+  return [pathPrefix || '/'];
 }
 
 // ─── Link Extraction ─────────────────────────────────────────────────────────
@@ -422,6 +486,8 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
   const {
     domain,
     pathPrefix,
+    includePathPatterns = [],
+    seedPaths = [],
     ignorePathPatterns = [],
     outputDir,
     downloadMedia,
@@ -452,12 +518,19 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
 
   // Phase 1: Discover links from sitemap (or seed with homepage)
   onProgress?.({ totalLinks: 0, processedLinks: 0, currentUrl: 'sitemap.xml', phase: 'sitemap' });
-  const links = await getSitemapLinks(domain, pathPrefix, ignorePathPatterns);
+  const links = await getSitemapLinks(domain, pathPrefix, ignorePathPatterns, includePathPatterns);
 
   if (links.size === 0) {
-    // No sitemap available — seed with the homepage
-    const homepage = pathPrefix || '/';
-    links.set(homepage, 'pending');
+    // No sitemap available — seed with explicit start paths or the locale homepage.
+    for (const seedPath of getInitialSeedPaths(pathPrefix, seedPaths)) {
+      links.set(seedPath, 'pending');
+    }
+  } else {
+    for (const seedPath of getInitialSeedPaths(pathPrefix, seedPaths)) {
+      if (shouldIncludePath(seedPath, pathPrefix, ignorePathPatterns, includePathPatterns) && !links.has(seedPath)) {
+        links.set(seedPath, 'pending');
+      }
+    }
   }
 
   // Phase 2: Crawl pages
@@ -525,7 +598,7 @@ export async function crawlSite(config: CrawlConfig): Promise<CrawlResult> {
     if (html) {
       const newLinks = extractPageLinks(html, domain);
       for (const link of newLinks) {
-        if (!links.has(link) && shouldIncludePath(link, pathPrefix, ignorePathPatterns)) {
+        if (!links.has(link) && shouldIncludePath(link, pathPrefix, ignorePathPatterns, includePathPatterns)) {
           links.set(link, 'pending');
         }
       }
