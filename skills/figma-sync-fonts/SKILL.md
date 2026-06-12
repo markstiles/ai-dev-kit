@@ -12,6 +12,8 @@ One unit of the Ralph loop driven by `@DesignSystem`. Reads the freshly written 
 ## Inputs
 
 - `fileKey` — passed by orchestrator (informational; not strictly required for this skill).
+- `.solution/collections/tailwind-css-classes.json` — written by `figma-fetch-collections` (`fetch` phase). The `fonts:detect` CLI reads this to supplement `var(--g-font-*)` passthrough values. The Pre-check gate confirms this file exists before proceeding.
+- Theme CSS files — `headapps/nextjs-content-sdk/src/styles/themes/brand-*.css` — written by `figma-extract-tokens` (`tokens` phase). The Pre-check gate confirms `phases.tokens.status === "complete"` and the fileKey header matches before any font detection runs.
 
 ## Pre-check
 

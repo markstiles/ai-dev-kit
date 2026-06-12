@@ -213,6 +213,17 @@ node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase preflight -
    nextPhase: fetch
 ```
 
+## Output
+
+On success, `.solution/design-system-state.json` is created or updated and `phases.preflight.status === "complete"`. Fields written:
+
+- `fileKey` — string — the resolved Figma file key
+- `extractionPath` — `"A"` | `"B"` | `"A_DEFERRED"` — confirmed extraction path
+- `docsDir` — string — absolute path to the design-system docs directory
+- `phases.preflight.status` — `"complete"`
+
+On failure: stops with a user-visible error message. Never exits silently with an incomplete state or a missing/partial `design-system-state.json`.
+
 ## Hard rules
 
 1. Never extract tokens or read variable definitions. The only Figma MCP calls allowed are the path-selection probes in Step 3a (`use_figma` for the combined page+plugin probe, and `get_metadata` as a fallback). All other Figma MCP work belongs to later phases.

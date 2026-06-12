@@ -324,7 +324,7 @@ After successfully building a ticket:
 
 When the user requests a design system sync — including the Setup-agent handoff prompt — or when ticket work reveals stale/missing design tokens, invoke the `init-design-system` skill.
 
-The skill resolves the Figma `fileKey`, then runs the `design-system-sync` pipeline inline: pulling tokens from Figma, updating theme CSS, and regenerating design-system documentation. Heavy phases (fetch, token extraction) dispatch isolated subagents automatically; lightweight phases (preflight, fonts, component rules) run in this context.
+The skill resolves the Figma `fileKey`, then runs the `design-system-sync` pipeline inline: pulling tokens from Figma, updating theme CSS, and regenerating design-system documentation. The `fetch` phase dispatches an isolated agent for context isolation; all other phases (preflight, tokens, fonts, componentRules) run in this context.
 
 For pure Figma MCP connectivity spot-checks unrelated to a full sync, read the `figma-developer` skill instead.
 

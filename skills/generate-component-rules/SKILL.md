@@ -17,12 +17,15 @@ effort: high
 ## Inputs
 
 - `fileKey` — passed by orchestrator (recorded in each doc's frontmatter).
+- Theme CSS files — `headapps/nextjs-content-sdk/src/styles/themes/brand-*.css` and `inline.css` — written by `figma-extract-tokens` (`tokens` phase). The Pre-check gate confirms `phases.tokens.status === "complete"` and that files exist before any work starts.
+- `docsDir` — pulled from `.solution/design-system-state.json`. Defaults to `<projectRoot>/instructions/design-system/`.
+
+**Halt conditions**: `phases.tokens` is not `complete`, or theme CSS files are missing from disk.
 
 ## Pre-check
 
 Read `.solution/design-system-state.json`:
 - Confirm `phases.tokens.status === "complete"` (theme CSS files must exist).
-- Confirm `phases.baseComponents.status` is `complete` or `skipped`.
 - Pull `docsDir` from the state file. Default: `<projectRoot>/instructions/design-system/`
 
 Confirm the theme CSS files exist:

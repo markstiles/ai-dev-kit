@@ -7,7 +7,7 @@ effort: low
 
 # Init Design System
 
-Launcher for the design-system sync pipeline. The pipeline is a Ralph loop defined in `skills/design-system-sync/SKILL.md` — heavy phases (Figma fetch, token extraction, component sync) run in isolated subagents while lightweight phases (preflight, fonts, component rules) execute inline.
+Launcher for the design-system sync pipeline. The pipeline is a Ralph loop defined in `skills/design-system-sync/SKILL.md` — the `fetch` phase dispatches an isolated agent for context isolation (large Figma payloads); all other phases (preflight, tokens, fonts, componentRules) run inline.
 
 ## What you do
 

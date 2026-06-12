@@ -197,6 +197,17 @@ Phases:
 Run report: .solution/runs/<runId>.json
 ```
 
+## Output
+
+On success, all phases report `complete` or `skipped` in `.solution/design-system-state.json`. Concrete artifacts written:
+
+- `headapps/nextjs-content-sdk/src/styles/themes/brand-*.css` + `inline.css` — updated theme CSS (written by `tokens` phase)
+- `headapps/nextjs-content-sdk/src/contexts/FontContext.tsx` — updated Google font imports (written by `fonts` phase, only if changes detected)
+- `instructions/design-system/{colors,spacing,typography,components}.instructions.md` — regenerated token and component reference docs (written by `componentRules` phase)
+- `.solution/runs/<runId>.json` — full run report with per-phase status, hashes, and any known issues
+
+On failure: the failing phase is marked `failed` in state with an `errorMessage`. The orchestrator surfaces the failure and stops — it does not retry. The run report is still written (with `reason: failed`).
+
 ## Hard rules
 
 1. **Every orchestration writes a run report.** Skipping `run start` / `run finish` leaves the previous run looking like it never ended.

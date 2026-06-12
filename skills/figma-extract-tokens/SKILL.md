@@ -1,6 +1,6 @@
 ---
 name: figma-extract-tokens
-description: "Phase 1 of the design-system sync pipeline. Transforms `.solution/collections/*.json` (written by figma-fetch-collections) into VXA theme CSS files. **No Figma access.** Dispatched by the @DesignSystem orchestrator."
+description: "Phase 1 of the design-system sync pipeline. Transforms `.solution/collections/*.json` (written by figma-fetch-collections) into VXA theme CSS files. **No Figma access.** Dispatched inline by the `design-system-sync` orchestrator, or invoked standalone — requires `.solution/collections/*.json` to be pre-fetched by `figma-fetch-collections` before standalone use."
 ---
 
 # Figma Extract Tokens
@@ -15,9 +15,9 @@ Execute every step below autonomously. Do not just describe the steps — run th
 
 ---
 
-## State binding (when invoked by the @DesignSystem orchestrator)
+## State binding (when invoked by the design-system-sync orchestrator)
 
-This skill is the `tokens` phase of the `@DesignSystem` Ralph loop. When invoked by the orchestrator:
+This skill is the `tokens` phase of the `design-system-sync` Ralph loop. When invoked by the orchestrator:
 
 1. **Pre-check:** read `.solution/design-system-state.json`. Confirm `phases.fetch.status === "complete"`. Pull `docsDir` and `fileKey` from the state file (these override anything in `project-config.json` if they differ). Capture `phases.fetch.collectionsHash` for use in the post-write state record.
 2. **Set status to `in-progress`** before doing any work:
