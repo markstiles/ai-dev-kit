@@ -33,8 +33,10 @@ export function computeFluidClamp({
   const slope = (maxSizeRem - minSizeRem) / (maxWidthRem - minWidthRem);
   const y = minSizeRem - slope * minWidthRem;
 
-  const minStr = formatRem(minSizeRem);
-  const maxStr = formatRem(maxSizeRem);
+  // CSS clamp(a, b, c) requires a ≤ c to be well-defined. When minSizeRem >
+  // maxSizeRem (font shrinks with viewport), the bounds must be reordered.
+  const cssFloor = Math.min(minSizeRem, maxSizeRem);
+  const cssCeiling = Math.max(minSizeRem, maxSizeRem);
   const yStr = formatRem(y);
   const slopeVwStr = formatVw(slope * 100);
 
@@ -44,7 +46,7 @@ export function computeFluidClamp({
       ? slopeVwStr
       : `calc(${yStr} + ${slopeVwStr})`;
 
-  return `clamp(${minStr}, ${preferred}, ${maxStr})`;
+  return `clamp(${formatRem(cssFloor)}, ${preferred}, ${formatRem(cssCeiling)})`;
 }
 
 function formatRem(value: number): string {

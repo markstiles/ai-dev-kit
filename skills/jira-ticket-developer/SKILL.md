@@ -115,7 +115,7 @@ vxa design-system:state check --max-age 7d
 
 If it exits non-zero, surface a one-line **warning** to the user:
 
-> ⚠️ Design system state is stale or missing (`vxa design-system:state check` failed). Consider running `@DesignSystem sync` before continuing. Proceeding anyway.
+> ⚠️ Design system state is stale or missing (`vxa design-system:state check` failed). Consider invoking the `init-design-system` skill to re-sync before continuing. Proceeding anyway.
 
 Do NOT block. Continue with the ticket.
 

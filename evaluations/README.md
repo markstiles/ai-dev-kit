@@ -11,8 +11,8 @@ A virtual environment is pre-configured at `evaluations/.env`. All commands belo
 
 ```bash
 # If you need to reinstall dependencies
-~/.copilot/evaluations/.env/bin/pip install -r evaluations/requirements.txt
-~/.copilot/evaluations/.env/bin/pip install "mlflow[genai]" anthropic
+~/.claude/evaluations/.env/bin/pip install -r evaluations/requirements.txt
+~/.claude/evaluations/.env/bin/pip install "mlflow[genai]" anthropic
 ```
 
 ### 2. MLflow server
@@ -44,12 +44,12 @@ echo 'export ANTHROPIC_API_KEY=sk-ant-...' >> ~/.zshrc
 
 ```bash
 # Use built-in Guidelines scorers by name
-~/.copilot/evaluations/.env/bin/python evaluations/evals.py \
+~/.claude/evaluations/.env/bin/python evaluations/evals.py \
   --session a1909a76-0606-4a1b-9073-d09c0b9709d8 \
   --scorer safety relevance conciseness actionable no_hallucination professional_tone complete
 
 # Add a one-off guideline without touching the file
-~/.copilot/evaluations/.env/bin/python evaluations/evals.py \
+~/.claude/evaluations/.env/bin/python evaluations/evals.py \
   --session a1909a76-0606-4a1b-9073-d09c0b9709d8 \
   --scorer safety relevance \
   --guideline "cites_files:Responses that reference code must name the specific file" \
@@ -77,16 +77,16 @@ Each task in `evaluations/tasks/` bundles the right dataset, scorers, and guidel
 
 ```bash
 # Run built-in dataset + scorers for a specific task
-~/.copilot/evaluations/.env/bin/python evaluations/evals.py --task build_component
-~/.copilot/evaluations/.env/bin/python evaluations/evals.py --task design_system_sync
-~/.copilot/evaluations/.env/bin/python evaluations/evals.py --task run_onboarding
+~/.claude/evaluations/.env/bin/python evaluations/evals.py --task build_component
+~/.claude/evaluations/.env/bin/python evaluations/evals.py --task design_system_sync
+~/.claude/evaluations/.env/bin/python evaluations/evals.py --task run_onboarding
 ```
 
 ### Combine task with a recorded session (Mode 1 — real data)
 
 ```bash
 # Use the task's scorers + guidelines against real session responses
-~/.copilot/evaluations/.env/bin/python evaluations/evals.py \
+~/.claude/evaluations/.env/bin/python evaluations/evals.py \
   --task build_component \
   --session a1909a76-0606-4a1b-9073-d09c0b9709d8
 ```
@@ -102,7 +102,7 @@ This is the most useful combination: task-specific scoring criteria applied to w
 Every Copilot chat session is automatically traced via the hook in `hooks/mlflow-tracker.json`. To evaluate a session, grab its ID from the MLflow UI and pass it with `--session`.
 
 ```bash
-~/.copilot/evaluations/.env/bin/python evaluations/evals.py \
+~/.claude/evaluations/.env/bin/python evaluations/evals.py \
   --session a1909a76-0606-4a1b-9073-d09c0b9709d8
 ```
 
@@ -111,7 +111,7 @@ The session ID is the UUID in the VS Code debug log path or visible in the MLflo
 ### Evaluate with all scorers
 
 ```bash
-~/.copilot/evaluations/.env/bin/python evaluations/evals.py \
+~/.claude/evaluations/.env/bin/python evaluations/evals.py \
   --session a1909a76-0606-4a1b-9073-d09c0b9709d8 \
   --scorer safety relevance conciseness actionable no_hallucination professional_tone complete
 ```
@@ -119,7 +119,7 @@ The session ID is the UUID in the VS Code debug log path or visible in the MLflo
 ### Evaluate a specific agent experiment
 
 ```bash
-~/.copilot/evaluations/.env/bin/python evaluations/evals.py \
+~/.claude/evaluations/.env/bin/python evaluations/evals.py \
   --session a1909a76-0606-4a1b-9073-d09c0b9709d8 \
   --agent Development
 ```
@@ -131,7 +131,7 @@ The `--agent` name maps to the MLflow experiment (`copilot-agents/<name>`). Resu
 Useful for CI or smoke-testing a new agent before real sessions exist.
 
 ```bash
-~/.copilot/evaluations/.env/bin/python evaluations/evals.py
+~/.claude/evaluations/.env/bin/python evaluations/evals.py
 ```
 
 ---
@@ -164,7 +164,7 @@ Pass any combination via `--scorer`:
 Use `--guideline "name:rule text"` to add an ad-hoc scorer without editing any files:
 
 ```bash
-~/.copilot/evaluations/.env/bin/python evaluations/evals.py \
+~/.claude/evaluations/.env/bin/python evaluations/evals.py \
   --session <session-id> \
   --scorer safety relevance \
   --guideline "cites_files:Responses that reference code must name the specific file" \
@@ -193,12 +193,12 @@ The default judge is `anthropic:/claude-haiku-4-5`. Override with `--judge` or a
 
 ```bash
 # Faster and cheaper for rapid iteration
-~/.copilot/evaluations/.env/bin/python evaluations/evals.py \
+~/.claude/evaluations/.env/bin/python evaluations/evals.py \
   --session <session-id> \
   --judge anthropic:/claude-3-5-sonnet-20241022
 
 # Switch to OpenAI (requires OPENAI_API_KEY instead)
-~/.copilot/evaluations/.env/bin/python evaluations/evals.py \
+~/.claude/evaluations/.env/bin/python evaluations/evals.py \
   --session <session-id> \
   --judge openai:/gpt-4o
 

@@ -4,7 +4,7 @@ name: "Diagnostics"
 hooks:
   SessionStart:
     - type: command
-      command: "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
+      command: "$root = Join-Path $HOME '.claude'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
       env:
         COPILOT_AGENT_NAME: "Diagnostics"
 tools: [read/readFile, search/codebase, search/fileSearch, search/textSearch, search/listDirectory, search/searchSubagent, search/usages, search/changes, execute/runInTerminal]

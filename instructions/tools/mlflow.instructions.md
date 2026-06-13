@@ -17,7 +17,7 @@ This repo's MLflow tracing is an **evaluation system**, not a required productio
 
 ## 2. Current File Layout
 
-The evaluation app now lives under `evaluations/` in this shared `.copilot` repo.
+The evaluation app now lives under `evaluations/` in this shared `.claude` repo.
 
 | Path | Purpose |
 |---|---|
@@ -39,7 +39,7 @@ The evaluation app now lives under `evaluations/` in this shared `.copilot` repo
 - MLflow tracking URI defaults to `http://localhost:5000`.
 - Experiment naming convention is `copilot-agents/<normalized_agent_name>`.
 - The preferred local Python environment for evaluation work is `evaluations/.env`.
-- Because this repo is inherited globally, hook commands should resolve from `$HOME/.copilot` instead of assuming the active project workspace contains these files.
+- Because this repo is inherited globally, hook commands should resolve from `$HOME/.claude` instead of assuming the active project workspace contains these files.
 - Agent-scoped `SessionStart` hooks stamp `COPILOT_AGENT_NAME`, and that identity is recorded whenever the active hook file is enabled.
 
 ## 4. How the Tracing System Works
@@ -125,14 +125,14 @@ Hook-based tracing is enabled by activating the hook file itself.
 Manual equivalent:
 
 ```powershell
-$copilotRoot = Join-Path $HOME '.copilot'
+$copilotRoot = Join-Path $HOME '.claude'
 Rename-Item (Join-Path $copilotRoot 'hooks/mlflow-tracker.json.disabled') 'mlflow-tracker.json'
 ```
 
 Disable manually with:
 
 ```powershell
-$copilotRoot = Join-Path $HOME '.copilot'
+$copilotRoot = Join-Path $HOME '.claude'
 Rename-Item (Join-Path $copilotRoot 'hooks/mlflow-tracker.json') 'mlflow-tracker.json.disabled'
 ```
 
@@ -159,7 +159,7 @@ Expected result: the port check succeeds and the HTTP check returns a real statu
 If the server is not active, start it from the evaluation folder:
 
 ```powershell
-$copilotRoot = Join-Path $HOME '.copilot'
+$copilotRoot = Join-Path $HOME '.claude'
 Push-Location (Join-Path $copilotRoot 'evaluations')
 mlflow server --host 127.0.0.1 --port 5000
 Pop-Location
@@ -174,7 +174,7 @@ Check that `hooks/mlflow-tracker.json` exists. If only `hooks/mlflow-tracker.jso
 Use the preferred venv if present, otherwise the temporary fallback path:
 
 ```powershell
-$copilotRoot = Join-Path $HOME '.copilot'
+$copilotRoot = Join-Path $HOME '.claude'
 $python = Join-Path $copilotRoot 'evaluations/.env/Scripts/python.exe'
 if (-not (Test-Path $python)) { $python = 'python' }
 & $python -m py_compile \
@@ -193,7 +193,7 @@ if (-not (Test-Path $python)) { $python = 'python' }
 This verifies pending-to-bound session behavior without a live Copilot chat:
 
 ```powershell
-$copilotRoot = Join-Path $HOME '.copilot'
+$copilotRoot = Join-Path $HOME '.claude'
 $python = Join-Path $copilotRoot 'evaluations/.env/Scripts/python.exe'
 if (-not (Test-Path $python)) { $python = 'python' }
 Remove-Item Env:COPILOT_AGENT_NAME -ErrorAction SilentlyContinue
@@ -212,7 +212,7 @@ Expected result:
 ### 8.5 Run the local evaluation harness
 
 ```powershell
-$copilotRoot = Join-Path $HOME '.copilot'
+$copilotRoot = Join-Path $HOME '.claude'
 $python = Join-Path $copilotRoot 'evaluations/.env/Scripts/python.exe'
 if (-not (Test-Path $python)) { $python = 'python' }
 & $python (Join-Path $copilotRoot 'evaluations/main.py')

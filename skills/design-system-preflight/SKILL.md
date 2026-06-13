@@ -61,15 +61,15 @@ If still missing, stop with: `"No Figma fileKey provided and none found in .solu
 
 ### Step 2 — Resolve the docs directory
 
-1. Determine the **project root** — the CWD where the sync is being run (NOT `$HOME/.copilot`).
+1. Determine the **project root** — the CWD where the sync is being run (NOT `$HOME/.claude`).
 2. Search for existing `**/*.instructions.md` files **scoped to the project root only**. Explicitly exclude:
    - `node_modules/`
-   - `$HOME/.copilot/` (the global agent config — these are not project docs)
+   - `$HOME/.claude/` (the global agent config — these are not project docs)
    - Any path that resolves outside the project root
 3. If any matching files are found within the project root, use the common parent directory of the first match.
 4. Otherwise default to `<projectRoot>/instructions/design-system/`.
 
-> **Critical:** The docs directory must always be inside the project workspace. If the resolved path falls outside the project root (e.g. starts with `$HOME/.copilot`), discard it and use the default.
+> **Critical:** The docs directory must always be inside the project workspace. If the resolved path falls outside the project root (e.g. starts with `$HOME/.claude`), discard it and use the default.
 
 Record as `DOCS_DIR` (absolute path).
 
@@ -173,12 +173,30 @@ Update `.solution/project-config.json`:
 
 After Path Selection completes, re-read `designSystemExtraction.path` and proceed.
 
+### Step 3b — Ensure `.vscode/.env` exists
+
+Before invoking any VXA CLI command, confirm that `.vscode/.env` exists in the project root. The CLI exits with `ERROR: .vscode/.env not found` if the file is absent — it checks for presence, not contents.
+
+```bash
+if [ ! -f ".vscode/.env" ]; then
+  if [ -f ".vscode/.env.example" ]; then
+    cp .vscode/.env.example .vscode/.env
+    echo "✅ Created .vscode/.env from .vscode/.env.example"
+  else
+    echo "❌ .vscode/.env not found and no .vscode/.env.example to copy from."
+    exit 1
+  fi
+fi
+```
+
+If `.vscode/.env.example` is also missing, stop with: `".vscode/.env is missing and no .env.example was found. Create .vscode/.env (even an empty file) before running the pipeline."`
+
 ### Step 4 — Initialize or refresh the state file
 
 Run:
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" design-system:state init \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state init \
   --file-key <fileKey> \
   --extraction-path <A|B> \
   [--export-file <path>]   \
@@ -197,7 +215,7 @@ If the user provided `extractionPath B` (or it was already stored), check that t
 ### Step 5 — Mark the phase complete
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase preflight --status complete
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase preflight --status complete
 ```
 
 > Snapshot fingerprints (`tokenHash`, `lastFetchHash`) are written by their owning phases (`tokens`, `fetch`) when they run — preflight does not seed them. The orchestrator's dirty-check guards treat missing fingerprints as "never run", which is the correct semantic.
@@ -212,6 +230,17 @@ node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase preflight -
    stateFile: .solution/design-system-state.json
    nextPhase: fetch
 ```
+
+## Output
+
+On success, `.solution/design-system-state.json` is created or updated and `phases.preflight.status === "complete"`. Fields written:
+
+- `fileKey` — string — the resolved Figma file key
+- `extractionPath` — `"A"` | `"B"` | `"A_DEFERRED"` — confirmed extraction path
+- `docsDir` — string — absolute path to the design-system docs directory
+- `phases.preflight.status` — `"complete"`
+
+On failure: stops with a user-visible error message. Never exits silently with an incomplete state or a missing/partial `design-system-state.json`.
 
 ## Hard rules
 

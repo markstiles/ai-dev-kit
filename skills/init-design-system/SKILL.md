@@ -7,7 +7,7 @@ effort: low
 
 # Init Design System
 
-Launcher for the design-system sync pipeline. The pipeline is a Ralph loop driven by the `@DesignSystem` orchestrator agent — each phase runs in a fresh subagent so context pressure stays low and any session can be safely resumed.
+Launcher for the design-system sync pipeline. The pipeline is a Ralph loop defined in `skills/design-system-sync/SKILL.md` — the `fetch` phase dispatches an isolated agent for context isolation (large Figma payloads); all other phases (preflight, tokens, fonts, componentRules) run inline.
 
 ## What you do
 
@@ -16,25 +16,16 @@ Launcher for the design-system sync pipeline. The pipeline is a Ralph loop drive
    - Otherwise read `.solution/project-config.json` and use the active project's `figmaFileUrl`.
    - If neither is present, ask the user for a Figma URL and stop until provided.
 
-2. Hand off to the orchestrator. Delegate via the `runSubagent` tool (alias `agent`) so the orchestrator runs in an isolated context:
+2. Invoke the `design-system-sync` skill via the `Skill` tool. Pass `fileKey` plus any other inputs the user provided (`mode`, `componentSync`, `resync`, `fromPhase`).
 
-   ```
-   Use the runSubagent tool to call the DesignSystem orchestrator agent with prompt:
-     Run the @DesignSystem orchestrator with:
-       fileKey: <fileKey>
-     Return its final output verbatim.
-   ```
-
-   Note: `search/searchSubagent` is a codebase-search tool, not an agent runner. The orchestrator itself dispatches each phase to its matching worker agent (e.g., `DesignSystemPreflight`, `FigmaFetchCollections`, `FigmaExtractTokens`, `FigmaSyncFonts`, `FigmaSyncBaseComponentDiscover`, `FigmaSyncBaseComponent`, `GenerateComponentRules`) via `runSubagent`.
-
-3. Pass through whatever the orchestrator reports. Do not add commentary, do not run the pipeline yourself.
+3. Pass through whatever the pipeline reports. Do not add commentary, do not run the pipeline yourself.
 
 ## What you do NOT do
 
 - Do not extract tokens, edit CSS, read Figma, or write instruction files.
 - Do not run `vxa design-system:state` directly — the orchestrator handles state.
-- Do not loop. The orchestrator owns the Ralph loop.
+- Do not loop. The `design-system-sync` skill owns the Ralph loop.
 
 ## Why this exists
 
-The Setup agent's hand-off prompt and several docs reference `init-design-system` by name. This launcher preserves that contract while routing to the new pipeline.
+The Setup agent's hand-off prompt and several docs reference `init-design-system` by name. This launcher preserves that contract while routing to the pipeline skill.

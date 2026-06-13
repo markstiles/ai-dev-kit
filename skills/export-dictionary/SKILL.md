@@ -20,20 +20,20 @@ Scans `headapps/nextjs-content-sdk/src/**/*.{ts,tsx}` for all `useTranslate(key,
 
 ## CLI Command
 
-Use the compiled binary at `$HOME/.copilot/cli/bin/cli.js`:
+Use the compiled binary at `$HOME/.claude/cli/bin/cli.js`:
 
 ```bash
 # Print to console (default)
-node $HOME/.copilot/cli/bin/cli.js ExportDictionary
+node $HOME/.claude/cli/bin/cli.js ExportDictionary
 
 # Write to DictionaryData.json in the current directory
-node $HOME/.copilot/cli/bin/cli.js ExportDictionary --json
+node $HOME/.claude/cli/bin/cli.js ExportDictionary --json
 
 # Write to a specific file
-node $HOME/.copilot/cli/bin/cli.js ExportDictionary --outfile path/to/output.json
+node $HOME/.claude/cli/bin/cli.js ExportDictionary --outfile path/to/output.json
 
 # Print to console AND write to file
-node $HOME/.copilot/cli/bin/cli.js ExportDictionary --json --console
+node $HOME/.claude/cli/bin/cli.js ExportDictionary --json --console
 ```
 
 ### Options
@@ -74,7 +74,7 @@ The command returns a JSON array. Each entry corresponds to one `useTranslate()`
 ### Step 1 — Run the export
 
 ```bash
-node $HOME/.copilot/cli/bin/cli.js ExportDictionary --json
+node $HOME/.claude/cli/bin/cli.js ExportDictionary --json
 ```
 
 This writes `DictionaryData.json` to the current working directory.

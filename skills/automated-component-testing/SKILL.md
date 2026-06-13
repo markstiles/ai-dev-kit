@@ -89,7 +89,7 @@ Verify it loads (returns 200) before continuing. If the story isn't found, check
 Catch anti-patterns before running expensive visual tests.
 
 ```bash
-node "$HOME/.copilot/skills/automated-component-testing/scripts/check-conventions.mjs" \
+node "$HOME/.claude/skills/automated-component-testing/scripts/check-conventions.mjs" \
   "headapps/nextjs-content-sdk/src/components/vxa/{kebab-name}" \
   "headapps/nextjs-content-sdk/src/components/vxa/{kebab-name}/automated-testing/conventions-report.json"
 ```
@@ -184,7 +184,7 @@ Use the exact dimensions from the Figma export. Do not guess or use defaults.
 
 **Path A** (dimensions from `figma.exportAsync()` return value):
 ```bash
-node "$HOME/.copilot/skills/automated-component-testing/scripts/capture-screenshot.mjs" \
+node "$HOME/.claude/skills/automated-component-testing/scripts/capture-screenshot.mjs" \
   "http://localhost:6006/iframe.html?id=components-{kebab-name}--figma-default&viewMode=story" \
   "headapps/nextjs-content-sdk/src/components/vxa/{kebab-name}/automated-testing/visual/component-native.png" \
   {returned.width} {returned.height}
@@ -200,7 +200,7 @@ const img = PNG.sync.read(buf);
 process.stdout.write(img.width + ' ' + img.height + '\\n');
 EOF
 )
-node "$HOME/.copilot/skills/automated-component-testing/scripts/capture-screenshot.mjs" \
+node "$HOME/.claude/skills/automated-component-testing/scripts/capture-screenshot.mjs" \
   "http://localhost:6006/iframe.html?id=components-{kebab-name}--figma-default&viewMode=story" \
   "headapps/nextjs-content-sdk/src/components/vxa/{kebab-name}/automated-testing/visual/component-native.png" \
   $FIGMA_W $FIGMA_H
@@ -210,13 +210,13 @@ node "$HOME/.copilot/skills/automated-component-testing/scripts/capture-screensh
 
 **Path A** (Figma PNG on disk):
 ```bash
-node "$HOME/.copilot/skills/automated-component-testing/scripts/visual-diff.mjs" \
+node "$HOME/.claude/skills/automated-component-testing/scripts/visual-diff.mjs" \
   "headapps/nextjs-content-sdk/src/components/vxa/{kebab-name}/automated-testing/visual"
 ```
 
 **Path B** (Figma PNG fetched in memory via `--figma-url`):
 ```bash
-node "$HOME/.copilot/skills/automated-component-testing/scripts/visual-diff.mjs" \
+node "$HOME/.claude/skills/automated-component-testing/scripts/visual-diff.mjs" \
   "headapps/nextjs-content-sdk/src/components/vxa/{kebab-name}/automated-testing/visual" \
   --figma-url "$S3_URL"
 ```
@@ -339,7 +339,7 @@ cd headapps/nextjs-content-sdk && npx playwright test \
 ### Step 4.1 — Run axe-core Audit
 
 ```bash
-node "$HOME/.copilot/skills/automated-component-testing/scripts/run-axe.mjs" \
+node "$HOME/.claude/skills/automated-component-testing/scripts/run-axe.mjs" \
   "http://localhost:6006/iframe.html?id=components-{kebab-name}--figma-default&viewMode=story" \
   "headapps/nextjs-content-sdk/src/components/vxa/{kebab-name}/automated-testing/accessibility/axe-report.json"
 ```
@@ -355,7 +355,7 @@ The script automatically excludes Storybook wrapper violations. Read `axe-report
 ### Step 4.2 — Test Keyboard Navigation
 
 ```bash
-node "$HOME/.copilot/skills/automated-component-testing/scripts/run-keyboard-nav.mjs" \
+node "$HOME/.claude/skills/automated-component-testing/scripts/run-keyboard-nav.mjs" \
   "http://localhost:6006/iframe.html?id=components-{kebab-name}--figma-default&viewMode=story" \
   "headapps/nextjs-content-sdk/src/components/vxa/{kebab-name}/automated-testing/accessibility/keyboard-nav.json"
 ```

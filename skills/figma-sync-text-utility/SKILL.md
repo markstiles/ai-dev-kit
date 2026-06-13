@@ -126,10 +126,10 @@ Substitute the actual breakpoint map computed in Step 2.
 Before advancing the phase to `complete`, run:
 
 ```
-node "$HOME/.copilot/cli/bin/cli.js" audit:generated-css --text-utility
+node "$HOME/.claude/cli/bin/cli.js" audit:generated-css --text-utility
 ```
 
-If any **errors** are reported (missing `font-size`/`line-height`, `[object Object]`, etc.), do NOT mark the phase complete. Surface the validation output to the user and stop. The `node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase textUtility --status complete` command will refuse the transition automatically when error-severity findings exist in `text-vxa.css`.
+If any **errors** are reported (missing `font-size`/`line-height`, `[object Object]`, etc.), do NOT mark the phase complete. Surface the validation output to the user and stop. The `node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase textUtility --status complete` command will refuse the transition automatically when error-severity findings exist in `text-vxa.css`.
 
 ### Step 7 — Report
 
