@@ -73,6 +73,22 @@ The orchestrator may dispatch this skill once per collection to limit context wi
 3. Skip Step 6 (completeness gate) — that gate runs only in full-collection mode.
 4. Report completion of the single collection, then exit.
 
+## Progress Heartbeats
+
+This phase can run for 20–35 minutes due to Figma MCP call latency. Emit a plain-text status line at each checkpoint below so that a watching user can distinguish active work from a hung process. Emit these unconditionally — do not suppress them even when running as a dispatched subagent.
+
+| Checkpoint | What to emit |
+|---|---|
+| Phase start | `[fetch] Starting — enumerating Figma collections…` |
+| After Step 1 | `[fetch] Found {N} collections ({total} variables total). Beginning extraction…` |
+| After each collection | `[fetch] {n}/{N} — "{collectionName}" fetched ({varCount} vars, {batchCount} batch(es))` |
+| After each chunk within a large collection | `[fetch] {collectionName} — batch {batchNum}/{totalBatches} complete ({cumulative}/{total} vars)` |
+| After all writes | `[fetch] All {N} collections written. Running completeness gate…` |
+| On success | `[fetch] Complete. collectionsHash: {short}` |
+| On failure | `[fetch] Failed: {reason}` |
+
+> **Expected runtime:** 20–35 min is normal for Path A. A period of silence with no heartbeat for more than 10 minutes during a batch call may indicate a stalled MCP socket — retry the phase once.
+
 ## Pre-check
 
 1. Read `.solution/design-system-state.json`. Confirm `phases.preflight.status === "complete"` — stop otherwise.
@@ -82,6 +98,7 @@ The orchestrator may dispatch this skill once per collection to limit context wi
    ```bash
    vxa design-system:state set --phase fetch --status in-progress
    ```
+5. Emit: `[fetch] Starting — enumerating Figma collections…`
 
 ## Step 1 — Enumerate collections (Path A)
 
@@ -98,6 +115,8 @@ return collections.map(c => ({
 ```
 
 If `use_figma` is unavailable, fall back to `get_metadata(fileKey)` + `get_variable_defs` on Token Reference frames. If both fail → **stop** with a hard error. Path A failure does **not** fall through to Path B inside `fetch` — preflight owns path selection.
+
+After enumeration succeeds, emit: `[fetch] Found {N} collections ({total} variables total). Beginning extraction…`
 
 ## Step 2 — Fetch each collection (Path A, chunked)
 
@@ -145,7 +164,11 @@ return {
 };
 ```
 
+After each chunk completes, emit: `[fetch] {collectionName} — batch {batchNum}/{totalBatches} complete ({cumulative}/{total} vars)`
+
 After all batches complete, merge into one `variables` map. **Assert** `Object.keys(merged).length === variableCount` before writing — silent truncation by MCP must fail loud.
+
+After each collection is fully fetched (all batches merged), emit: `[fetch] {n}/{N} — "{collectionName}" fetched ({varCount} vars, {batchCount} batch(es))`
 
 For each variable: capture `{ name, id, resolvedType, valuesByMode }`. Always include `id: v.id` — it is required by the normalizer to build the ID→name index used for alias resolution across collections. `VARIABLE_ALIAS` values are persisted as-is; the normalizer resolves them using the id index.
 
@@ -211,6 +234,8 @@ Rules:
 A collection with `variableIds.length === 0` IS persisted (an empty `variables: {}` object). The phase does NOT fail for empty collections. The downstream transformer is responsible for deciding what to do with one (warn / skip / fail).
 
 ## Step 6 — Completeness gate
+
+After all writes, emit: `[fetch] All {N} collections written. Running completeness gate…`
 
 After all writes:
 

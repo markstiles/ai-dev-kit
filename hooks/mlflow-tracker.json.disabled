@@ -4,28 +4,28 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "python -c \"import os,sys,subprocess;r=os.path.expanduser('~/.copilot');v=os.path.join(r,'evaluations','.env');p=os.path.join(v,'Scripts','python.exe') if os.name=='nt' else os.path.join(v,'bin','python');p=p if os.path.exists(p) else sys.executable;subprocess.run([p,os.path.join(r,'hooks','scripts','mlflow_bridge.py'),'--event','sessionStart'])\"",
+        "command": "python -c \"import os,sys,subprocess;r=os.path.expanduser('~/.claude');v=os.path.join(r,'evaluations','.env');p=os.path.join(v,'Scripts','python.exe') if os.name=='nt' else os.path.join(v,'bin','python');p=p if os.path.exists(p) else sys.executable;subprocess.run([p,os.path.join(r,'hooks','scripts','mlflow_bridge.py'),'--event','sessionStart'])\"",
         "timeout": 10
       }
     ],
     "UserPromptSubmit": [
       {
         "type": "command",
-        "command": "python -c \"import os,sys,subprocess;r=os.path.expanduser('~/.copilot');v=os.path.join(r,'evaluations','.env');p=os.path.join(v,'Scripts','python.exe') if os.name=='nt' else os.path.join(v,'bin','python');p=p if os.path.exists(p) else sys.executable;subprocess.run([p,os.path.join(r,'hooks','scripts','mlflow_bridge.py'),'--event','userPromptSubmit'])\"",
+        "command": "python -c \"import os,sys,subprocess;r=os.path.expanduser('~/.claude');v=os.path.join(r,'evaluations','.env');p=os.path.join(v,'Scripts','python.exe') if os.name=='nt' else os.path.join(v,'bin','python');p=p if os.path.exists(p) else sys.executable;subprocess.run([p,os.path.join(r,'hooks','scripts','mlflow_bridge.py'),'--event','userPromptSubmit'])\"",
         "timeout": 10
       }
     ],
     "PreToolUse": [
       {
         "type": "command",
-        "command": "python -c \"import os,sys,subprocess;r=os.path.expanduser('~/.copilot');v=os.path.join(r,'evaluations','.env');p=os.path.join(v,'Scripts','python.exe') if os.name=='nt' else os.path.join(v,'bin','python');p=p if os.path.exists(p) else sys.executable;subprocess.run([p,os.path.join(r,'hooks','scripts','mlflow_bridge.py'),'--event','preToolUse'])\"",
+        "command": "python -c \"import os,sys,subprocess;r=os.path.expanduser('~/.claude');v=os.path.join(r,'evaluations','.env');p=os.path.join(v,'Scripts','python.exe') if os.name=='nt' else os.path.join(v,'bin','python');p=p if os.path.exists(p) else sys.executable;subprocess.run([p,os.path.join(r,'hooks','scripts','mlflow_bridge.py'),'--event','preToolUse'])\"",
         "timeout": 10
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "python -c \"import os,sys,subprocess;r=os.path.expanduser('~/.copilot');v=os.path.join(r,'evaluations','.env');p=os.path.join(v,'Scripts','python.exe') if os.name=='nt' else os.path.join(v,'bin','python');p=p if os.path.exists(p) else sys.executable;subprocess.run([p,os.path.join(r,'hooks','scripts','mlflow_bridge.py'),'--event','stop'])\"",
+        "command": "python -c \"import os,sys,subprocess;r=os.path.expanduser('~/.claude');v=os.path.join(r,'evaluations','.env');p=os.path.join(v,'Scripts','python.exe') if os.name=='nt' else os.path.join(v,'bin','python');p=p if os.path.exists(p) else sys.executable;subprocess.run([p,os.path.join(r,'hooks','scripts','mlflow_bridge.py'),'--event','stop'])\"",
         "timeout": 10
       }
     ]

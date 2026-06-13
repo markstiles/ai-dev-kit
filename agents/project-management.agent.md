@@ -4,7 +4,7 @@ name: "Project Management"
 hooks:
   SessionStart:
     - type: command
-      command: "$root = Join-Path $HOME '.copilot'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
+      command: "$root = Join-Path $HOME '.claude'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
       env:
         COPILOT_AGENT_NAME: "Project Management"
 tools: [read/readFile, read/problems, read/viewImage, edit/createFile, edit/editFiles, search/codebase, search/fileSearch, search/listDirectory, search/textSearch, search/searchSubagent, com.atlassian/atlassian-mcp-server/fetchAtlassian, com.atlassian/atlassian-mcp-server/getAccessibleAtlassianResources, com.atlassian/atlassian-mcp-server/getConfluencePage, com.atlassian/atlassian-mcp-server/getConfluencePageDescendants, com.atlassian/atlassian-mcp-server/getIssueLinkTypes, com.atlassian/atlassian-mcp-server/getJiraIssue, com.atlassian/atlassian-mcp-server/getJiraIssueRemoteIssueLinks, com.atlassian/atlassian-mcp-server/getJiraIssueTypeMetaWithFields, com.atlassian/atlassian-mcp-server/getJiraProjectIssueTypesMetadata, com.atlassian/atlassian-mcp-server/getPagesInConfluenceSpace, com.atlassian/atlassian-mcp-server/searchAtlassian, com.atlassian/atlassian-mcp-server/searchConfluenceUsingCql, com.atlassian/atlassian-mcp-server/searchJiraIssuesUsingJql, figma/get_file, figma/get_file_nodes, figma/get_variable_defs, Setup, ticket-analyzer]

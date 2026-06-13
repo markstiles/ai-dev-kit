@@ -125,6 +125,27 @@ export interface NormalizeWarning {
   detail: string;
 }
 
+/**
+ * If all mode names in a collection look like responsive breakpoint labels
+ * (xs, sm, md, lg, xl, 2xl, 3xl), sort them smallest-to-largest so that
+ * downstream code can reliably use modeIds[0]=xs and modeIds[last]=xl
+ * regardless of Figma's arbitrary insertion order.
+ *
+ * Collections with non-responsive mode names (e.g. "brand-a", "brand-b")
+ * are returned unchanged.
+ */
+function sortModesForResponsiveCollection(modes: SourceMode[]): SourceMode[] {
+  const RESPONSIVE_PATTERN = /\b(xs|sm|md|lg|xl|2xl|3xl)\b/i;
+  if (!modes.every(m => RESPONSIVE_PATTERN.test(m.name))) return modes;
+  const order = (name: string): number => {
+    const n = name.toLowerCase();
+    if (/xl/.test(n)) return 2;
+    if (/\b(md|lg)\b/.test(n)) return 1;
+    return 0; // xs, sm, or anything unrecognized → smallest
+  };
+  return [...modes].sort((a, b) => order(a.name) - order(b.name));
+}
+
 export function normalizeFigmaExport(
   payloads: SourcePayload[],
   options: NormalizeOptions = {}
@@ -201,7 +222,7 @@ export function normalizeFigmaExport(
     }
 
     canonicalCollections[coll.name] = {
-      modes: coll.modes.map((m) => m.modeId),
+      modes: sortModesForResponsiveCollection(coll.modes).map((m) => m.modeId),
       variables,
     };
 

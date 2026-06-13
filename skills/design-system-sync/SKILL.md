@@ -24,16 +24,16 @@ The agent invoking this skill must have `agent` in its tools to dispatch heavy-p
 Phase order: `preflight → fetch → tokens → fonts → componentRules`
 
 1. Check `.solution/design-system-state.json`.
-2. If missing → run `node "$HOME/.copilot/cli/bin/cli.js" design-system:state init --file-key <key>` and report what it produced. Then continue to **Start run report**.
+2. If missing → run `node "$HOME/.claude/cli/bin/cli.js" design-system:state init --file-key <key>` and report what it produced. Then continue to **Start run report**.
 3. If present → read it. The CLI lazily migrates v1 → v2 on read. If `schemaVersion` is greater than `2`, stop with: `"State file uses schemaVersion N — this orchestrator only supports v2. Update the agent."`
 4. **FileKey mismatch** — if the resolved `fileKey` differs from `state.fileKey`, do NOT prompt. Re-init automatically:
    ```bash
-   node "$HOME/.copilot/cli/bin/cli.js" design-system:state init --file-key <newKey> --force
+   node "$HOME/.claude/cli/bin/cli.js" design-system:state init --file-key <newKey> --force
    ```
    Report: `"FileKey changed (<old> → <new>) — all phases reset. Starting from scratch."` Then continue to **Start run report**.
 5. **`fromPhase` provided** — resolve to a canonical phase name (apply aliases: `tokenExtraction`/`colorExtraction` → `tokens`; `fontSync` → `fonts`). Reset that phase and every phase that follows it:
    ```bash
-   node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase <fromPhase> --status pending
+   node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase <fromPhase> --status pending
    # repeat for each subsequent phase in order
    ```
    Report: `"Phases reset from <fromPhase> onward — resuming pipeline there."` Then continue to **Start run report**.
@@ -56,11 +56,11 @@ Phase order: `preflight → fetch → tokens → fonts → componentRules`
    - **Resume** (or user dismisses) → continue to **Start run report** with current state intact.
    - **Start over** (or `resync === true`) → reset all phases before continuing:
      ```bash
-     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase preflight --status pending
-     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase fetch --status pending
-     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase tokens --status pending
-     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase fonts --status pending
-     node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase componentRules --status pending
+     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase preflight --status pending
+     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase fetch --status pending
+     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase tokens --status pending
+     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase fonts --status pending
+     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase componentRules --status pending
      ```
      Report: `"All phases reset — starting sync from scratch."` Then continue to **Start run report**.
 
@@ -69,7 +69,7 @@ Phase order: `preflight → fetch → tokens → fonts → componentRules`
 Before starting the loop, create a new run report:
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" design-system:run start --json
+node "$HOME/.claude/cli/bin/cli.js" design-system:run start --json
 ```
 
 This returns:
@@ -85,7 +85,7 @@ Run this loop until all phases report `complete` or `skipped`.
 
 ### Step 1 — Determine next unit
 
-Run `node "$HOME/.copilot/cli/bin/cli.js" design-system:state next --json`. It returns one of:
+Run `node "$HOME/.claude/cli/bin/cli.js" design-system:state next --json`. It returns one of:
 
 ```json
 { "phase": null, "unit": null, "done": true }
@@ -112,8 +112,8 @@ Before dispatching, check whether the phase needs to run at all.
 If the skip condition is met:
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" design-system:run event --run-id <runId> --kind skip --phase <phase> --reason dirty-check-passed
-node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase <phase> --status skipped --field skipReason="dirty-check: inputs unchanged"
+node "$HOME/.claude/cli/bin/cli.js" design-system:run event --run-id <runId> --kind skip --phase <phase> --reason dirty-check-passed
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase <phase> --status skipped --field skipReason="dirty-check: inputs unchanged"
 ```
 
 Then loop back to Step 1.
@@ -126,7 +126,7 @@ Next: <skill>   — phase: <phase>   — completed-so-far: <n>/<total>
 
 ### Step 3 — Pre-dispatch gate
 
-Run `node "$HOME/.copilot/cli/bin/cli.js" design-system:state check --json`. If it reports any blocking gate failure, stop and surface: `"Pipeline halted: <reason>. Resolve before continuing."`
+Run `node "$HOME/.claude/cli/bin/cli.js" design-system:state check --json`. If it reports any blocking gate failure, stop and surface: `"Pipeline halted: <reason>. Resolve before continuing."`
 
 ### Step 4 — Dispatch
 
@@ -145,7 +145,7 @@ Wait for the worker's summary. Print it verbatim.
 
 **Record the dispatch:**
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" design-system:run event --run-id <runId> --kind dispatch --phase <phase>
+node "$HOME/.claude/cli/bin/cli.js" design-system:run event --run-id <runId> --kind dispatch --phase <phase>
 ```
 
 ### Step 5 — Verify state advanced
@@ -170,11 +170,11 @@ Go to Step 1.
 
 ## Final report
 
-When `node "$HOME/.copilot/cli/bin/cli.js" design-system:state next --json` returns `{ "done": true }`:
+When `node "$HOME/.claude/cli/bin/cli.js" design-system:state next --json` returns `{ "done": true }`:
 
 **Finish the run report:**
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" design-system:run finish --run-id <runId> --reason done
+node "$HOME/.claude/cli/bin/cli.js" design-system:run finish --run-id <runId> --reason done
 ```
 
 Then print:

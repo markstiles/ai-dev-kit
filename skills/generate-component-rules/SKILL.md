@@ -10,7 +10,7 @@ effort: high
 ## Context
 - Orchestrated by `@DesignSystem` as phase 1.9 of the Ralph loop.
 - Source of truth: `src/styles/themes/{theme}.css` + `src/styles/themes/inline.css`
-- Token tables: generated deterministically by `$HOME/.copilot/cli/bin/cli.js design-system:generate-docs`
+- Token tables: generated deterministically by `$HOME/.claude/cli/bin/cli.js design-system:generate-docs`
 - No Figma connection required.
 
 
@@ -43,7 +43,7 @@ If either is missing, stop: `"Theme CSS files not found — re-run the tokens ph
 Read the current token hash from state:
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" design-system:state get --field phases.tokens.tokenHash
+node "$HOME/.claude/cli/bin/cli.js" design-system:state get --field phases.tokens.tokenHash
 ```
 
 Store it as `CURRENT_TOKEN_HASH`.
@@ -68,7 +68,7 @@ For each file, apply this logic:
 After writing each doc, record the token hash:
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase componentRules \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase componentRules \
   --field lastTokenHash="<CURRENT_TOKEN_HASH>"
 ```
 
@@ -79,7 +79,7 @@ This is per-file granularity. The phase as a whole is complete only when all fou
 Run the `design-system:generate-docs` CLI command to generate deterministic token tables from the project's CSS:
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" design-system:generate-docs \
+node "$HOME/.claude/cli/bin/cli.js" design-system:generate-docs \
   --root headapps/nextjs-content-sdk \
   --out <docsDir> \
   --only colors spacing typography
@@ -96,7 +96,7 @@ If the command fails, stop and report the error. Do NOT write partial files manu
 Before writing `components.instructions.md`, validate the three token docs:
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" audit:instruction-docs
+node "$HOME/.claude/cli/bin/cli.js" audit:instruction-docs
 ```
 
 If the audit reports **errors**, delete the flagged files, re-run Step 2, then re-run the audit. The phase MUST NOT be marked complete with audit errors outstanding.

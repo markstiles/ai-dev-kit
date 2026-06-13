@@ -32,7 +32,7 @@ Before reading font families from CSS, verify that at least one `brand-*.css` fi
 Run:
 
 ```
-node "$HOME/.copilot/cli/bin/cli.js" fonts:detect
+node "$HOME/.claude/cli/bin/cli.js" fonts:detect
 ```
 
 This emits JSON with `{ google, local, bySource, byBrandRole }`. The detector:
@@ -109,7 +109,7 @@ If no Google fonts were detected and FontContext was not modified, set `fontCont
 Before advancing the phase to `complete`, run:
 
 ```
-node "$HOME/.copilot/cli/bin/cli.js" audit:generated-css --themes
+node "$HOME/.claude/cli/bin/cli.js" audit:generated-css --themes
 ```
 
 If any **errors** are reported (e.g. `[object Object]` or invalid `oklch()` introduced by an upstream regression), do NOT mark the phase complete. Surface the output and stop. The `state set --status complete` command will refuse the transition automatically when errors exist.

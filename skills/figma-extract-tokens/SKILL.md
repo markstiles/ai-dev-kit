@@ -22,7 +22,7 @@ This skill is the `tokens` phase of the `design-system-sync` Ralph loop. When in
 1. **Pre-check:** read `.solution/design-system-state.json`. Confirm `phases.fetch.status === "complete"`. Pull `docsDir` and `fileKey` from the state file (these override anything in `project-config.json` if they differ). Capture `phases.fetch.collectionsHash` for use in the post-write state record.
 2. **Set status to `in-progress`** before doing any work:
    ```bash
-   node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase tokens --status in-progress
+   node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase tokens --status in-progress
    ```
 3. **Post-write:** after Step 5 (sync) and the unit guard in Step 3 succeed, run **Step 7 — Update the state file** below to record `tokenHash`, `themeFiles`, `instructionFiles`, and the audit gate result.
 
@@ -201,7 +201,7 @@ After Step 1 confirms the three required collection files are present, serialize
 Use the normalizer's `--collections-dir` flag — it reads every `*.json` file in `.solution/collections/` and treats each as one collection:
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" figma:normalize-export \
+node "$HOME/.claude/cli/bin/cli.js" figma:normalize-export \
   --collections-dir .solution/collections/ \
   --file-key <fileKey> \
   --theme-collections "Color Theming" "Color Semantics" \
@@ -223,7 +223,7 @@ The canonical schema is defined in `packages/cli/src/figma/tokenSchema.ts`. Do n
 Before writing any CSS, verify the CLI writer is available:
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" figma:write-theme-files --help
+node "$HOME/.claude/cli/bin/cli.js" figma:write-theme-files --help
 ```
 
 If this command fails, STOP and surface: `"CLI writer unavailable — cannot proceed. Do NOT write CSS manually."` Do not attempt to write theme files by any other means.
@@ -231,7 +231,7 @@ If this command fails, STOP and surface: `"CLI writer unavailable — cannot pro
 ### Run the writer
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" figma:write-theme-files \
+node "$HOME/.claude/cli/bin/cli.js" figma:write-theme-files \
   --input .solution/figma-tokens.json \
   --output headapps/nextjs-content-sdk/src/styles/themes
 ```
@@ -357,6 +357,16 @@ Theme CSS files:
   • themes/inline.css — [N] Tailwind mappings [created / updated]
 
 globals.css: [no changes / added N imports]
+
+[If audit:token-refs found unresolved refs — always include this block even if it's just 1 ref:]
+⚠️  Unresolved token references ([N] total) — these tokens are used in code but not defined in the theme CSS.
+    They will render as empty values at runtime until resolved. Logged to knownIssues[].
+
+    [token-name]
+      └─ used in: [file1.tsx], [file2.tsx]
+
+    To resolve: define the token in Figma and re-run sync, or replace with an existing token in the affected files.
+    Review all logged issues: node "$HOME/.claude/cli/bin/cli.js" design-system:state issue list --category unresolved-token-ref
 ```
 
 ---
@@ -372,7 +382,7 @@ Hash the canonical JSON of all extracted Figma variables (after the normalizatio
 ```bash
 # Write the normalized extraction to a temp file, then hash it
 node -e 'process.stdout.write(JSON.stringify(<normalized-extraction>))' > /tmp/vxa-tokens.json
-TOKEN_HASH=$(node "$HOME/.copilot/cli/bin/cli.js" design-system:state hash --input /tmp/vxa-tokens.json)
+TOKEN_HASH=$(node "$HOME/.claude/cli/bin/cli.js" design-system:state hash --input /tmp/vxa-tokens.json)
 ```
 
 The hash output looks like `sha256:abc123…`.
@@ -391,7 +401,7 @@ The audit gate runs two checks in sequence.
 2. **Drift check** — re-runs the writer in a temp dir and diffs the output byte-for-byte against the on-disk files. Any difference (wrong variable names, missing `inline.css`, hand-edited values) is a hard failure. `--require-input` makes a missing `.solution/figma-tokens.json` a hard failure rather than a silent skip.
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" audit:theme-css \
+node "$HOME/.claude/cli/bin/cli.js" audit:theme-css \
   --input .solution/figma-tokens.json \
   --require-input \
   --json
@@ -399,24 +409,39 @@ node "$HOME/.copilot/cli/bin/cli.js" audit:theme-css \
 
 Exit code 0 = pass; exit code 1 = any violation. If this gate fails, **do not advance the phase to `complete`** — write `failed` instead and surface the full report so the orchestrator stops the loop.
 
-**Check 2 — Token reference scan**:
+**Check 2 — Token reference scan (non-blocking)**:
 
-After the CSS audit passes, confirm no component source file references an undefined `--vxa-*` variable:
+After the CSS audit passes, scan for component source files that reference an undefined `--vxa-*` variable:
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" audit:token-refs --root headapps/nextjs-content-sdk --json > /tmp/vxa-token-refs.json
+node "$HOME/.claude/cli/bin/cli.js" audit:token-refs --root headapps/nextjs-content-sdk --json > /tmp/vxa-token-refs.json
 ```
 
-Exit code 0 = pass; exit code 1 = unresolved refs (full list in `unresolved[]`). If this gate fails, **do not advance the phase to `complete`** — write `failed` instead and surface the missing refs so the orchestrator stops the loop.
+Exit code 0 = no unresolved refs. Exit code 1 = unresolved refs found. **This check is non-blocking — do NOT fail the phase on exit code 1.** Instead:
+
+1. Parse `/tmp/vxa-token-refs.json` and extract the `unresolved[]` array.
+2. For each unresolved ref, append an entry to `knownIssues[]` via the CLI:
+   ```bash
+   node "$HOME/.claude/cli/bin/cli.js" design-system:state issue add \
+     --category unresolved-token-ref \
+     --ref "<token-name>" \
+     --files "<comma-separated file list>" \
+     --severity warn \
+     --source audit:token-refs
+   ```
+3. Capture the list for the end-of-sync warning summary (Step 5).
+4. Continue to mark the phase `complete` regardless.
+
+The only case where `audit:token-refs` blocks is if the command itself cannot be invoked (not found, crashes before producing JSON). In that case, surface the error and mark the phase `failed`.
 
 ### 6b.1 — Cross-brand parity check + missing-variable fallbacks
 
 After the audit gate passes, run the parity check to find tokens that exist in one brand but are missing or zero in another. Auto-write fallbacks and log one issue per finding so the design team can resolve them:
 
 
-> **Reminder:** `audit:token-refs` is a real `vxa` CLI command, not a pattern-search you perform inline. Run it via `node "$HOME/.copilot/cli/bin/cli.js" audit:token-refs`. If the command is not available, surface the error and mark the phase `failed`.
+> **Reminder:** `audit:token-refs` is a real `vxa` CLI command, not a pattern-search you perform inline. Run it via `node "$HOME/.claude/cli/bin/cli.js" audit:token-refs`. If the command is not available, surface the error and mark the phase `failed`.
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" audit:theme-parity \
+node "$HOME/.claude/cli/bin/cli.js" audit:theme-parity \
   --root headapps/nextjs-content-sdk \
   --write-fallbacks \
   --log-issues \
@@ -425,21 +450,23 @@ node "$HOME/.copilot/cli/bin/cli.js" audit:theme-parity \
 
 Each finding is appended to `knownIssues[]` with `category=missing-var`, the affected `--vxa-*` token in `ref`, and a `suggestedAction` ("Define in Figma" or "Confirm fallback matches design intent"). Fallback rules (in priority order): copy from sibling-mode (e.g. brand-a-dark fills from brand-a) → copy from sibling brand → name-pattern (`destructive`/`success`/`warning`/`info`/`*-foreground`/`*-hover`) → generic default. Written values are flagged in CSS with a `/* TODO: missing in Figma … */` comment.
 
-This step is non-blocking: parity findings do not fail the phase. The team reviews them via `node "$HOME/.copilot/cli/bin/cli.js" design-system:state issue list --category missing-var --json`.
+This step is non-blocking: parity findings do not fail the phase. The team reviews them via `node "$HOME/.claude/cli/bin/cli.js" design-system:state issue list --category missing-var --json`.
 
 ### 6c — Write the result to state
 
 **Success path:**
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase tokens --status complete \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase tokens --status complete \
   --field tokenHash="$TOKEN_HASH" \
   --field lastFetchHash="$FETCH_HASH" \
   --field 'themeFiles=["headapps/nextjs-content-sdk/src/styles/themes/brand-a.css","headapps/nextjs-content-sdk/src/styles/themes/brand-a-dark.css","headapps/nextjs-content-sdk/src/styles/themes/brand-b.css","headapps/nextjs-content-sdk/src/styles/themes/brand-b-dark.css","headapps/nextjs-content-sdk/src/styles/themes/inline.css"]' \
-  --field 'auditGate.command=node "$HOME/.copilot/cli/bin/cli.js" audit:theme-css' \
+  --field 'auditGate.command=node "$HOME/.claude/cli/bin/cli.js" audit:theme-css' \
   --field auditGate.passed=true \
-  --field 'auditGate.missingRefs=[]'
+  --field 'auditGate.missingRefs=["<token-ref-1>", ...]'
 ```
+
+`auditGate.missingRefs` is populated from the `unresolved[]` array captured in Check 2 — use `[]` when no unresolved refs were found. `auditGate.passed` reflects only the blocking `audit:theme-css` check (Check 1) — unresolved token refs are warnings, not failures, and do not set this to `false`.
 
 Where `$FETCH_HASH` is the value captured from `phases.fetch.collectionsHash` during the pre-check (Step 31 of state binding). Recording it here is what enables the orchestrator's dirty-check guard to skip future `tokens` runs when the upstream collection files haven't changed.
 
@@ -450,10 +477,10 @@ Substitute the actual list of in-scope theme files (from Step 3's "Theme write s
 **Failure path (audit gate failed):**
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase tokens --status failed \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase tokens --status failed \
   --field errorMessage='Audit gate failed: theme CSS drift or bypass detected' \
   --field tokenHash="$TOKEN_HASH" \
-  --field 'auditGate.command=node "$HOME/.copilot/cli/bin/cli.js" audit:theme-css' \
+  --field 'auditGate.command=node "$HOME/.claude/cli/bin/cli.js" audit:theme-css' \
   --field auditGate.passed=false \
   --field 'auditGate.missingRefs=["--vxa-color-destructive", ...]'
 ```
@@ -489,21 +516,21 @@ Report this in Step 5 as `Mode: sync — no token changes detected (hash match)`
 Before marking the `tokens` phase `complete`, run the theme audit:
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" audit:theme-css --require-input
+node "$HOME/.claude/cli/bin/cli.js" audit:theme-css --require-input
 ```
 
-If it reports **errors**, do NOT mark the phase complete. Surface the output to the user and stop. The `node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase tokens --status complete` command will refuse the transition automatically (and exit 1) when error-severity findings exist in `themes/brand-*.css`. Only `--force` bypasses this — never use `--force` to ship known-broken CSS.
+If it reports **errors**, do NOT mark the phase complete. Surface the output to the user and stop. The `node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase tokens --status complete` command will refuse the transition automatically (and exit 1) when error-severity findings exist in `themes/brand-*.css`. Only `--force` bypasses this — never use `--force` to ship known-broken CSS.
 
 > The `audit:instruction-docs` audit is run by `generate-component-rules` in the `componentRules` phase, not here.
 
-Warnings (e.g. `@figmaFileKey` mismatch, dark/light parity gaps) do not block the phase but should be reported and tracked via `node "$HOME/.copilot/cli/bin/cli.js" design-system:state issue add`.
+Warnings (e.g. `@figmaFileKey` mismatch, dark/light parity gaps, unresolved token refs from `audit:token-refs`) do not block the phase but must be reported in the Step 5 summary and tracked via `node "$HOME/.claude/cli/bin/cli.js" design-system:state issue add`.
 
 ---
 
 ## Hard rules
 
-1. **No ad-hoc tmp scripts.** Never leave `.solution/tmp-*` or repo-root `tmp-*` files behind. If a one-off probe script is genuinely unavoidable, delete it before this skill returns. Prefer existing CLI commands (`node "$HOME/.copilot/cli/bin/cli.js" color:*`, `node "$HOME/.copilot/cli/bin/cli.js" figma:*`) for color/token introspection — do not create parallel one-off scripts.
-2. **State writes go through the CLI.** Update `.solution/design-system-state.json` via `node "$HOME/.copilot/cli/bin/cli.js" design-system:state ...` only. Do not edit the JSON directly or via `node --input-type=module` heredocs.
-3. **Theme CSS emission goes through `node "$HOME/.copilot/cli/bin/cli.js" figma:write-theme-files`.** Never hand-write `themes/*.css` or `themes/inline.css`. Never use `node`, `sed`, `awk`, or string templating to generate theme files. Format, ordering, OKLCH conversion, px→rem conversion, and the `inline.css` mapping are owned by the writer + its golden tests. To change any of those, change the writer; do not patch generated CSS.
+1. **No ad-hoc tmp scripts.** Never leave `.solution/tmp-*` or repo-root `tmp-*` files behind. If a one-off probe script is genuinely unavoidable, delete it before this skill returns. Prefer existing CLI commands (`node "$HOME/.claude/cli/bin/cli.js" color:*`, `node "$HOME/.claude/cli/bin/cli.js" figma:*`) for color/token introspection — do not create parallel one-off scripts.
+2. **State writes go through the CLI.** Update `.solution/design-system-state.json` via `node "$HOME/.claude/cli/bin/cli.js" design-system:state ...` only. Do not edit the JSON directly or via `node --input-type=module` heredocs.
+3. **Theme CSS emission goes through `node "$HOME/.claude/cli/bin/cli.js" figma:write-theme-files`.** Never hand-write `themes/*.css` or `themes/inline.css`. Never use `node`, `sed`, `awk`, or string templating to generate theme files. Format, ordering, OKLCH conversion, px→rem conversion, and the `inline.css` mapping are owned by the writer + its golden tests. To change any of those, change the writer; do not patch generated CSS.
 4. **Never call Figma MCP tools.** All Figma access happens in `figma-fetch-collections`. If a token value is missing, re-run `fetch` — do not work around it here.
 5. **`lineHeight/` and `fontSize/` variables are independent outputs.** A `lineHeight/{size}` variable always emits `--vxa-line-height-{size}` (brand CSS) and `--leading-{size}` (inline.css) regardless of whether a `fontSize/{size}` pair exists — it is a usable standalone leading utility. Conversely, the Tailwind companion variable (`--text-{size}--line-height`) is only emitted when a matching `fontSize/{size}` also exists, because that companion only activates inside the text utility class.

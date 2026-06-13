@@ -9,7 +9,7 @@ effort: high
 
 One unit of the Ralph loop driven by `@DesignSystem`. Syncs **exactly one** base component to its Figma design, then writes the result into the `phases.baseComponents.completed` (or `.failed`) array. The orchestrator dispatches this skill once per component so each component gets a fresh subagent budget.
 
-> **State writes go through `node "$HOME/.copilot/cli/bin/cli.js" design-system:state component:complete | component:skip | component:fail` only.** Do not edit `design-system-state.json` directly or via `node --input-type=module` heredocs.
+> **State writes go through `node "$HOME/.claude/cli/bin/cli.js" design-system:state component:complete | component:skip | component:fail` only.** Do not edit `design-system-state.json` directly or via `node --input-type=module` heredocs.
 
 ## Inputs (passed by the orchestrator)
 
@@ -121,7 +121,7 @@ mkdir -p .solution/figma-cache/<fileKey>
    **Variable-bound values** (e.g., `color/popover`, `radius/default`, `fontSize/sm`): look up directly → single Tailwind class.
 
    **Raw (unbound) values**: find the **closest token** in the appropriate map:
-   - Color: convert hex → OKLCH (use `node "$HOME/.copilot/cli/bin/cli.js" color:convert --json "<hex>"`), find the token with smallest Euclidean distance in OKLCH space.
+   - Color: convert hex → OKLCH (use `node "$HOME/.claude/cli/bin/cli.js" color:convert --json "<hex>"`), find the token with smallest Euclidean distance in OKLCH space.
    - Spacing/radius/border-width: closest numeric token. Within ±1px of a token → use the token. Beyond ±1px → still use the closest, but flag in the report.
    - Font-size + line-height pairs: if matches a typography utility (within ±1px), emit only that single utility — never split into separate `text-*` + `leading-*`.
    - **Never emit arbitrary-value Tailwind classes** (`rounded-[7px]`, `bg-[#F4F4F4]`, `p-[18px]`) unless every token differs by more than the threshold; in that case, report as "no token match — kept as arbitrary".
@@ -137,7 +137,7 @@ mkdir -p .solution/figma-cache/<fileKey>
 Before touching `filePath`, compute the intended diff mentally and check it against the token-resolution constraints. This avoids writes that would immediately fail the verification gate.
 
 ```bash
-node "$HOME/.copilot/cli/bin/cli.js" figma:sync-component --plan-only \
+node "$HOME/.claude/cli/bin/cli.js" figma:sync-component --plan-only \
   --file <filePath> \
   --component <unit> \
   --variants-json '<per-variant intended classes JSON from Step 4>'
@@ -220,7 +220,7 @@ Pick **one** of the three terminal outcomes and write it via the dedicated CLI. 
 **Success → `completed`** (with mtime guard — refuses if `filePath` was not modified during this phase):
 
 ```
-node "$HOME/.copilot/cli/bin/cli.js" design-system:state component:complete \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state component:complete \
   --name <unit> \
   --file <relative/path/to/component.tsx> \
   --variants <N> \
@@ -233,7 +233,7 @@ Optional flags: `--screenshot-diff <path>`, `--force` (overwrite an existing ter
 **Could not match Figma to code (skip permanently for this run) → `skipped`:**
 
 ```
-node "$HOME/.copilot/cli/bin/cli.js" design-system:state component:skip \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state component:skip \
   --name <unit> \
   --reason "<why>"
 ```
@@ -241,7 +241,7 @@ node "$HOME/.copilot/cli/bin/cli.js" design-system:state component:skip \
 **Hard failure (e.g., file edit produced TS errors and could not be reconciled) → `failed`:**
 
 ```
-node "$HOME/.copilot/cli/bin/cli.js" design-system:state component:fail \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state component:fail \
   --name <unit> \
   --reason "<why>"
 ```
@@ -249,7 +249,7 @@ node "$HOME/.copilot/cli/bin/cli.js" design-system:state component:fail \
 After moving the unit, check whether all `discovered` entries are now terminal (in `completed`/`skipped`/`failed`). If yes, also mark the phase complete:
 
 ```
-node "$HOME/.copilot/cli/bin/cli.js" design-system:state set --phase baseComponents --status complete
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase baseComponents --status complete
 ```
 
 ### Step 8 — Report

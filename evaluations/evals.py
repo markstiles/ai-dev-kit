@@ -4,7 +4,7 @@ Evaluation harness for Copilot agent skills using mlflow.genai.evaluate.
 Prerequisites:
   - MLflow server running:  mlflow server --host 127.0.0.1 --port 5000
   - Claude API key:         export ANTHROPIC_API_KEY=sk-ant-...
-  - Dependencies installed: ~/.copilot/evaluations/.env/bin/pip install "mlflow[genai]" anthropic
+  - Dependencies installed: ~/.claude/evaluations/.env/bin/pip install "mlflow[genai]" anthropic
 
 Run:
   python evaluations/evals.py
