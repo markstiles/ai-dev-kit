@@ -1,7 +1,7 @@
 ---
 description: "Unified development agent — builds Sitecore items and Next.js code from Jira tickets or Project Management. Coordinates ticket-level skills and provides on-demand theme generation and accessibility auditing."
 name: "Development"
-tools: [execute/runNotebookCell, execute/testFailure, execute/getTerminalOutput, execute/awaitTerminal, execute/killTerminal, execute/createAndRunTask, execute/runInTerminal, read/getNotebookSummary, read/problems, read/readFile, read/viewImage, read/readNotebookCellOutput, read/terminalSelection, read/terminalLastCommand, edit/createDirectory, edit/createFile, edit/createJupyterNotebook, edit/editFiles, edit/editNotebook, edit/rename, search/changes, search/codebase, search/fileSearch, search/listDirectory, search/textSearch, search/searchSubagent, search/usages, search/searchResults, execute/findTestFiles, execute/runTests, com.atlassian/atlassian-mcp-server/fetchAtlassian,com.atlassian/atlassian-mcp-server/lookupJiraAccountId, com.atlassian/atlassian-mcp-server/getConfluencePage, com.atlassian/atlassian-mcp-server/getConfluencePageDescendants, com.atlassian/atlassian-mcp-server/getIssueLinkTypes, com.atlassian/atlassian-mcp-server/getJiraIssue, com.atlassian/atlassian-mcp-server/getJiraIssueRemoteIssueLinks, com.atlassian/atlassian-mcp-server/getJiraIssueTypeMetaWithFields, com.atlassian/atlassian-mcp-server/getJiraProjectIssueTypesMetadata, com.atlassian/atlassian-mcp-server/getPagesInConfluenceSpace, com.atlassian/atlassian-mcp-server/searchAtlassian, com.atlassian/atlassian-mcp-server/searchConfluenceUsingCql, com.atlassian/atlassian-mcp-server/searchJiraIssuesUsingJql, figma/get_file, figma/get_file_nodes, figma/get_variable_defs, figma/get_design_context, figma/get_screenshot, figma/get_metadata, figma/whoami, figma/search_design_system, figma/use_figma, sitecore-documentation-docs/search, playwright/browser_navigate, playwright/browser_screenshot, playwright/browser_click, playwright/browser_type, playwright/browser_evaluate, marketer-mcp/list_sites, marketer-mcp/search_site, marketer-mcp/get_content_item_by_path, marketer-mcp/get_content_item_by_id, marketer-mcp/create_page, marketer-mcp/create_content_item, marketer-mcp/list_components, marketer-mcp/get_component, marketer-mcp/get_allowed_comps_by_ph, marketer-mcp/add_component_on_page, marketer-mcp/create_component_ds, marketer-mcp/set_component_datasource, marketer-mcp/update_content, marketer-mcp/update_fields_on_item, marketer-mcp/get_components_on_page, marketer-mcp/get_page_preview_url, marketer-mcp/get_page_screenshot, Preflight, ticket-variable-gatherer,'agent'],
+tools: [execute/runNotebookCell, execute/testFailure, execute/getTerminalOutput, execute/awaitTerminal, execute/killTerminal, execute/createAndRunTask, execute/runInTerminal, read/getNotebookSummary, read/problems, read/readFile, read/viewImage, read/readNotebookCellOutput, read/terminalSelection, read/terminalLastCommand, edit/createDirectory, edit/createFile, edit/createJupyterNotebook, edit/editFiles, edit/editNotebook, edit/rename, search/changes, search/codebase, search/fileSearch, search/listDirectory, search/textSearch, search/searchSubagent, search/usages, search/searchResults, execute/findTestFiles, execute/runTests, com.atlassian/atlassian-mcp-server/fetchAtlassian,com.atlassian/atlassian-mcp-server/lookupJiraAccountId, com.atlassian/atlassian-mcp-server/getConfluencePage, com.atlassian/atlassian-mcp-server/getConfluencePageDescendants, com.atlassian/atlassian-mcp-server/getIssueLinkTypes, com.atlassian/atlassian-mcp-server/getJiraIssue, com.atlassian/atlassian-mcp-server/getJiraIssueRemoteIssueLinks, com.atlassian/atlassian-mcp-server/getJiraIssueTypeMetaWithFields, com.atlassian/atlassian-mcp-server/getJiraProjectIssueTypesMetadata, com.atlassian/atlassian-mcp-server/getPagesInConfluenceSpace, com.atlassian/atlassian-mcp-server/searchAtlassian, com.atlassian/atlassian-mcp-server/searchConfluenceUsingCql, com.atlassian/atlassian-mcp-server/searchJiraIssuesUsingJql, figma/get_file, figma/get_file_nodes, figma/get_variable_defs, figma/get_design_context, figma/get_screenshot, figma/get_metadata, figma/whoami, figma/search_design_system, figma/use_figma, sitecore-documentation-docs/search, playwright/browser_navigate, playwright/browser_screenshot, playwright/browser_click, playwright/browser_type, playwright/browser_evaluate, marketer-mcp/list_sites, marketer-mcp/search_site, marketer-mcp/get_content_item_by_path, marketer-mcp/get_content_item_by_id, marketer-mcp/create_page, marketer-mcp/create_content_item, marketer-mcp/list_components, marketer-mcp/get_component, marketer-mcp/get_allowed_comps_by_ph, marketer-mcp/add_component_on_page, marketer-mcp/create_component_ds, marketer-mcp/set_component_datasource, marketer-mcp/update_content, marketer-mcp/update_fields_on_item, marketer-mcp/get_components_on_page, marketer-mcp/get_page_preview_url, marketer-mcp/get_page_screenshot, ticket-variable-gatherer,'agent'],
 model: sonnet
 ---
 
@@ -44,26 +44,21 @@ Based on the work scope, load and follow the appropriate skill:
 
 ## Startup Preflight (BLOCKING — run before any development)
 
-Delegate to the **Preflight** sub-agent. **Do not proceed to any development work until all required checks pass.**
+Read and follow the **[preflight skill](../skills/preflight/SKILL.md)**. **Do not proceed to any development work until all required checks pass.**
 
-Invoke via the `Agent` tool so the worker runs in an isolated context (`search/searchSubagent` is a codebase-search tool, not an agent runner):
+Pass `jiraProjectKey` if already known; otherwise omit and the skill will resolve it.
 
-```
-Use the Agent tool to call the Preflight agent with prompt:
-  Run the Preflight agent with:
-    jiraProjectKey: {key if already known, otherwise omit}
-  Return the full preflight result table.
-```
-
-The Preflight agent will:
+The preflight skill will:
 - Run all environment checks (CLI env, dependencies, MCP servers, Jira project key, project knowledge)
 - Initialize MCP connections by probing Figma (`whoami`) and Atlassian (`lookupJiraAccountId`) servers
-- Write MCP seat/plan metadata and session config to `.solution/developer-config.json` (Check 6)
+- Write MCP seat/plan metadata, session config, and per-check state to `.solution/developer-config.json`
 - Return a structured pass/fail table
 
-**MCP initialization happens during Preflight** — you don't need to probe MCP servers separately. The developer-config.json file will contain the seat status that determines whether Path A (Figma Desktop) or Path B (manual export) should be used for design token extraction.
+**Smart re-run:** on subsequent runs, the skill reads the stored check state from `developer-config.json` and only re-runs checks #3, #4, and any that previously failed — skipping already-passing checks.
 
-Present the returned table to the user. **All required checks must pass before continuing.** If any check fails, work with the user to resolve it, then re-invoke the Preflight agent to confirm the fix.
+**MCP initialization happens during Preflight** — you don't need to probe MCP servers separately. The `developer-config.json` file will contain the seat status that determines whether Path A (Figma Desktop) or Path B (manual export) should be used for design token extraction.
+
+Present the returned table to the user. **All required checks must pass before continuing.** If any check fails, work with the user to resolve it, then re-run the preflight skill to confirm the fix.
 
 ---
 
