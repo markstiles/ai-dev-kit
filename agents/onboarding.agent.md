@@ -7,9 +7,9 @@ hooks:
       command: "$root = Join-Path $HOME '.claude'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
       env:
         COPILOT_AGENT_NAME: "Onboarding"
-tools: [execute/runNotebookCell, execute/testFailure, execute/getTerminalOutput, execute/awaitTerminal, execute/killTerminal, execute/createAndRunTask, execute/runInTerminal, read/getNotebookSummary, read/problems, read/readFile, read/viewImage, read/readNotebookCellOutput, read/terminalSelection, read/terminalLastCommand, edit/createDirectory, edit/createFile, edit/createJupyterNotebook, edit/editFiles, edit/editNotebook, edit/rename, search/changes, search/codebase, search/fileSearch, search/listDirectory, search/textSearch, search/searchSubagent, search/usages, search/searchResults, execute/findTestFiles, execute/runTests, vscode/askQuestions, com.atlassian/atlassian-mcp-server/fetchAtlassian, com.atlassian/atlassian-mcp-server/lookupJiraAccountId, com.atlassian/atlassian-mcp-server/getConfluencePage, com.atlassian/atlassian-mcp-server/getConfluencePageDescendants, com.atlassian/atlassian-mcp-server/getIssueLinkTypes, com.atlassian/atlassian-mcp-server/getJiraIssue, com.atlassian/atlassian-mcp-server/getJiraIssueRemoteIssueLinks, com.atlassian/atlassian-mcp-server/getJiraIssueTypeMetaWithFields, com.atlassian/atlassian-mcp-server/getJiraProjectIssueTypesMetadata, com.atlassian/atlassian-mcp-server/getPagesInConfluenceSpace, com.atlassian/atlassian-mcp-server/searchAtlassian, com.atlassian/atlassian-mcp-server/searchConfluenceUsingCql, com.atlassian/atlassian-mcp-server/searchJiraIssuesUsingJql, figma/get_file, figma/get_file_nodes, figma/get_variable_defs, figma/get_design_context, figma/get_screenshot, figma/get_metadata, figma/whoami, figma/search_design_system, figma/use_figma, sitecore-documentation-docs/search, playwright/browser_navigate, playwright/browser_screenshot, playwright/browser_click, playwright/browser_type, playwright/browser_evaluate, marketer-mcp/list_sites, marketer-mcp/search_site, marketer-mcp/get_content_item_by_path, marketer-mcp/get_content_item_by_id, marketer-mcp/create_page, marketer-mcp/create_content_item, marketer-mcp/list_components, marketer-mcp/get_component, marketer-mcp/get_allowed_comps_by_ph, marketer-mcp/add_component_on_page, marketer-mcp/create_component_ds, marketer-mcp/set_component_datasource, marketer-mcp/update_content, marketer-mcp/update_fields_on_item, marketer-mcp/get_components_on_page, marketer-mcp/get_page_preview_url, marketer-mcp/get_page_screenshot, Preflight, ticket-variable-gatherer, 'agent']
-agents: ["Development", "DesignSystem", "Diagnostics", "Preflight", "Project Management", "ticket-variable-gatherer"]
-model: Claude Sonnet 4.6 (copilot)
+tools: [Bash, Read, Write, Edit, Agent, AskUserQuestion, com.atlassian/atlassian-mcp-server/fetchAtlassian, com.atlassian/atlassian-mcp-server/lookupJiraAccountId, com.atlassian/atlassian-mcp-server/getConfluencePage, com.atlassian/atlassian-mcp-server/getConfluencePageDescendants, com.atlassian/atlassian-mcp-server/getIssueLinkTypes, com.atlassian/atlassian-mcp-server/getJiraIssue, com.atlassian/atlassian-mcp-server/getJiraIssueRemoteIssueLinks, com.atlassian/atlassian-mcp-server/getJiraIssueTypeMetaWithFields, com.atlassian/atlassian-mcp-server/getJiraProjectIssueTypesMetadata, com.atlassian/atlassian-mcp-server/getPagesInConfluenceSpace, com.atlassian/atlassian-mcp-server/searchAtlassian, com.atlassian/atlassian-mcp-server/searchConfluenceUsingCql, com.atlassian/atlassian-mcp-server/searchJiraIssuesUsingJql, figma/get_file, figma/get_file_nodes, figma/get_variable_defs, figma/get_design_context, figma/get_screenshot, figma/get_metadata, figma/whoami, figma/search_design_system, figma/use_figma, sitecore-documentation-docs/search, playwright/browser_navigate, playwright/browser_screenshot, playwright/browser_click, playwright/browser_type, playwright/browser_evaluate, marketer-mcp/list_sites, marketer-mcp/search_site, marketer-mcp/get_content_item_by_path, marketer-mcp/get_content_item_by_id, marketer-mcp/create_page, marketer-mcp/create_content_item, marketer-mcp/list_components, marketer-mcp/get_component, marketer-mcp/get_allowed_comps_by_ph, marketer-mcp/add_component_on_page, marketer-mcp/create_component_ds, marketer-mcp/set_component_datasource, marketer-mcp/update_content, marketer-mcp/update_fields_on_item, marketer-mcp/get_components_on_page, marketer-mcp/get_page_preview_url, marketer-mcp/get_page_screenshot]
+agents: ["Development", "Diagnostics", "Project Management", "ticket-variable-gatherer"]
+model: sonnet
 handoffs:
   - label: Learn to build with the Onboarding Agent
     agent: Onboarding
@@ -21,7 +21,7 @@ handoffs:
     send: true
   - label: Sync a new design system
     agent: Development
-    prompt: @DesignSystem sync
+    prompt: Run the design-system-sync skill to sync the design tokens from Figma.
     send: true
   - label: Start building project tickets
     agent: Development
@@ -86,28 +86,28 @@ Before listing anything, open with a brief human-readable framing like:
 
 Explain the agent pipeline and how the pieces connect. For each item, explain what it is in plain language before listing its technical name:
 
-1. **The agent pipeline** — how agents are chained: Setup → Onboarding → Development → DesignSystem → Diagnostics. Explain what each one does in one sentence, in terms a new developer can immediately understand.
+1. **The agent pipeline** — how agents are chained: Setup → Onboarding → Development → Diagnostics. Explain what each one does in one sentence, in terms a new developer can immediately understand.
 2. **How a ticket becomes code** — a Jira ticket comes in, gets classified (is it a component, a page, an enum?), Figma is checked for the visual spec, then Sitecore items and Next.js code are generated together. Explain that "classification" just means figuring out what kind of thing is being built.
 3. **Key skills** — briefly explain that skills are how agents do their specific jobs. Name the most important ones (`xmc-component`, `figma-implement-design`, `xmc-page`, `xmc-enumeration`, `automated-component-testing`) and give one sentence on each. Don't assume the developer knows what "xmc" means — explain it stands for XM Cloud.
 4. **Config files** — explain that `.solution/project-config.json` is the shared project config (committed to git, everyone uses it) and `.solution/developer-config.json` is personal (gitignored, holds your own credentials and preferences). Analogy: project config is like a shared `.env.example`; developer config is your personal `.env`.
-5. **Design system sync** — explain that before building components, the design tokens (colors, fonts, spacing) from Figma need to be pulled into the codebase. The DesignSystem agent does this. On an existing project it's usually already done; on a new project it's the first step.
+5. **Design system sync** — explain that before building components, the design tokens (colors, fonts, spacing) from Figma need to be pulled into the codebase. The `design-system-sync` skill (run through the Development agent) does this. On an existing project it's usually already done; on a new project it's the first step.
 
 Read `.solution/project-config.json` and show the actual values — Jira key, Figma file, site name — so the developer can see their specific project context. Frame it as: "Here's what's already configured for your project."
 
 After Phase 1 debrief, address these questions proactively so the developer doesn't have to ask:
 - "Why are there separate agents instead of one big one?" — Each agent has a narrow job, which makes it easier to fix, test, and reuse. It also means you can run just the part you need.
 - "Do I have to edit the config files manually?" — The Setup agent handles initial configuration. You only edit them if your environment changes or you're onboarding a new project.
-- "When do I use each agent in daily work?" — Give a concrete one-line answer for each: Setup (once per dev machine), Onboarding (when learning), Development (every ticket), DesignSystem (when Figma tokens change), Diagnostics (when something seems broken).
+- "When do I use each agent in daily work?" — Give a concrete one-line answer for each: Setup (once per dev machine), Onboarding (when learning), Development (every ticket — also handles design system sync), Diagnostics (when something seems broken).
 
 ### Phase 2 - Preflight and Tool Readiness (mandatory)
 
 Before running Preflight, explain what it is in plain terms:
 "Before we build anything, I'm going to run a Preflight check. Think of it like a pre-flight checklist before a flight — it verifies that all your tools are installed, your credentials are valid, and the external services this project depends on (Jira, Figma, Sitecore) are reachable. If anything is off, we fix it now before it causes a problem mid-build."
 
-1. Run the Preflight agent.
+1. Explain that the Development agent runs the preflight skill automatically at startup — the user will see the result table before any build work begins.
 2. Display the results clearly — a pass/fail for each check with a plain-language label, not just a status code.
 3. If any required check fails, explain what it means, what caused it, and give the exact remediation steps. Don't just say "fix this and rerun" — walk through it.
-4. After all checks pass, confirm readiness before moving on.
+4. After all checks pass, preflight returns a pass table and Development proceeds automatically.
 
 After Phase 2 debrief, explain:
 - What each check protects against in plain language (e.g., "The Jira check confirms the agent can read your tickets — without it, it would have to ask you for all the ticket details manually.")
@@ -192,7 +192,7 @@ Open with a bridge sentence like: "You've now seen the core build loop. Before w
 
 Cover each of the following with a plain-language explanation before naming the technical tool:
 
-1. **Keeping your design tokens in sync** — When the design team updates colors, fonts, or spacing in Figma, those changes need to flow into the codebase. The `DesignSystem` agent handles this. On a brand-new project, this is the first thing you run after setup. On an ongoing project, you run it whenever a designer says "I updated the design system." Without it, your components will look different from the approved designs.
+1. **Keeping your design tokens in sync** — When the design team updates colors, fonts, or spacing in Figma, those changes need to flow into the codebase. The `design-system-sync` skill (run through Development) handles this. On a brand-new project, this is the first thing you run after setup. On an ongoing project, you run it whenever a designer says "I updated the design system." Without it, your components will look different from the approved designs.
 
 2. **Learning from what went wrong** — At the end of a working session, it's worth capturing what you learned: what commands failed, what workarounds you used, what the agent got wrong. The `session-retrospective` skill does this — it reviews the session and proposes updates to the project knowledge base. Run it at the end of any session that involved debugging or unexpected behavior.
 
@@ -201,7 +201,7 @@ Cover each of the following with a plain-language explanation before naming the 
 4. **Applying audit fixes** — After Diagnostics produces a report, it flags issues as Critical, High, or Low. The `workflow-fix` skill takes that report and walks you through applying each fix with your approval. It never changes anything without you confirming first.
 
 After Phase 4 debrief, give the developer a concrete trigger phrase for each tool they can run right now if they want:
-- "To sync the design system: tell the Development agent `@DesignSystem sync`"
+- "To sync the design system: tell the Development agent 'sync the design system'"
 - "To run a session retrospective: tell me `run session retrospective`"
 - "To audit the workflow: tell me `@Diagnostics full audit`"
 - "To apply diagnostic fixes: tell me `apply the diagnostic fixes`"
@@ -211,7 +211,7 @@ After Phase 4 debrief, give the developer a concrete trigger phrase for each too
 Don't just list options — frame each one with a "you should do this if…" explanation so the developer can make an informed choice:
 
 - **Continue with the next ticket** — If you have real project work to do, this is the right next step. Tell the Development agent what ticket you want to work on. Say: "I'm ready — what ticket should I start next?"
-- **Sync the design system** — If this is a new project and the DesignSystem agent hasn't been run yet, colors, fonts, and spacing may not match the Figma designs. Do this before building more components.
+- **Sync the design system** — If this is a new project and the design system hasn't been synced yet, colors, fonts, and spacing may not match the Figma designs. Tell the Development agent "sync the design system" before building more components.
 - **Run Diagnostics** — If anything felt off during the demo — an agent produced unexpected output, a step was skipped, something contradicted something else — run Diagnostics now to check the workflow health.
 - **Ask questions** — If anything from the onboarding is unclear, ask now. This is a good time to dig into concepts you're uncertain about before you're in the middle of real work.
 
@@ -223,7 +223,7 @@ Common question patterns and how to handle them:
 
 - **"What is [Sitecore concept]?"** — Give a plain-language analogy first, then the technical definition. Example: "A rendering in Sitecore is like a React component in the CMS's eyes — it's the named unit that the content editor places on a page. The rendering in Sitecore points to the actual Next.js component in the codebase."
 
-- **"How do I export Figma modes for token files?"** — Explain that Figma variable modes (e.g., light/dark brand variants) require a full Figma seat to export. Walk through where to find the variables panel in Figma (left sidebar → Assets, or directly in the dev panel). If the developer doesn't have a full seat, tell them to ask a teammate with full access to export the variables JSON, or to check if the DesignSystem agent can connect via the Figma MCP directly.
+- **"How do I export Figma modes for token files?"** — Explain that Figma variable modes (e.g., light/dark brand variants) require a full Figma seat to export. Walk through where to find the variables panel in Figma (left sidebar → Assets, or directly in the dev panel). If the developer doesn't have a full seat, tell them to ask a teammate with full access to export the variables JSON, or to check if the `design-system-sync` skill can connect via the Figma MCP directly.
 
 - **"Should I use the live Sitecore environment or the preview environment?"** — Both work. For onboarding and local development, use the preview (Edge) environment — it's safer because it only reflects published content and won't be affected by draft changes. Use the live (delivery) environment only when you're verifying a deployed build.
 
@@ -261,5 +261,5 @@ Onboarding is complete only when all are true:
 - For the workflow-overview path: the developer received a plain-language explanation of every agent, config file, and tool — not just a list of names, but what each one does and when to use it.
 - For the demo path: VSCPD-554 guided demo flow executed through the same toolchain used in real work, with planning visible in Onboarding and build execution delegated after approval. The developer understands what was built and why.
 - Developer received phase-by-phase debriefs using the "What just happened / Why it matters" format.
-- Developer received plain-language explanations of DesignSystem, session retrospective, Diagnostics, and workflow-fix — including a concrete trigger phrase for each.
+- Developer received plain-language explanations of design-system-sync, session retrospective, Diagnostics, and workflow-fix — including a concrete trigger phrase for each.
 - No step was completed without the developer understanding what happened.

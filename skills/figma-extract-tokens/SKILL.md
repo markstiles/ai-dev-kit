@@ -26,7 +26,7 @@ This skill is the `tokens` phase of the `design-system-sync` Ralph loop. When in
    ```
 3. **Post-write:** after Step 5 (sync) and the unit guard in Step 3 succeed, run **Step 7 — Update the state file** below to record `tokenHash`, `themeFiles`, `instructionFiles`, and the audit gate result.
 
-When invoked **directly** by a user (legacy / standalone mode), skip the state-binding steps. Detect by checking whether `.solution/design-system-state.json` exists and whether `phases.fetch.status === "complete"` — if either is false, stop with: `"Token transform requires the fetch phase to have completed. Run @DesignSystem to fetch collections first."`
+When invoked **directly** by a user (legacy / standalone mode), skip the state-binding steps. Detect by checking whether `.solution/design-system-state.json` exists and whether `phases.fetch.status === "complete"` — if either is false, stop with: `"Token transform requires the fetch phase to have completed. Run the design-system-sync skill (ask Development to sync the design system) to fetch collections first."`
 
 ---
 

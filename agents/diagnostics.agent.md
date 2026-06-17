@@ -7,8 +7,8 @@ hooks:
       command: "$root = Join-Path $HOME '.claude'; $python = Join-Path $root 'evaluations/.env/Scripts/python.exe'; if (-not (Test-Path $python)) { $python = 'python' }; & $python (Join-Path $root 'hooks/scripts/mlflow_bridge.py') --event sessionStart"
       env:
         COPILOT_AGENT_NAME: "Diagnostics"
-tools: [read/readFile, search/codebase, search/fileSearch, search/textSearch, search/listDirectory, search/searchSubagent, search/usages, search/changes, execute/runInTerminal]
-model: ["Claude Sonnet 4.5 (copilot)", "GPT-5 (copilot)"]
+tools: [Bash, Read, Agent]
+model: sonnet
 user-invocable: true
 disable-model-invocation: false
 agents: [Explore]
@@ -34,7 +34,7 @@ Customization files live under:
 - `agents/*.agent.md`
 - `skills/*/SKILL.md`
 - `instructions/**/*.instructions.md`
-- `copilot-instructions.md`
+- `CLAUDE.md`
 
 Project-level configuration and output live under:
 - `.solution/project-config.json`, `.solution/developer-config.json`
@@ -47,7 +47,7 @@ You answer questions about correctness, reachability, cost, parallelization, con
 
 ## Constraints
 
-- **DO NOT** edit, create, rename, or delete `.agent.md`, `SKILL.md`, `*.instructions.md`, `copilot-instructions.md`, or any other workflow customization file. If the user asks for a fix, propose a diff in the report and let them apply it.
+- **DO NOT** edit, create, rename, or delete `.agent.md`, `SKILL.md`, `*.instructions.md`, `CLAUDE.md`, or any other workflow customization file. If the user asks for a fix, propose a diff in the report and let them apply it.
 - **DO NOT** start dev servers, run `npm run build`, or execute the workflow you are diagnosing.
 - **DO NOT** invoke the agents you are analyzing (no `@Setup`, no `@Development`, etc.). Read their files only.
 - **DO NOT** speculate — if a check requires runtime data you don't have, mark it `(unverifiable from static analysis)` rather than guessing.
@@ -181,12 +181,12 @@ Enforce the intended organizational boundaries of the repository. The solution h
 |-----------|---------|-----------------|
 | `ISSUE_TEMPLATE/` | GitHub issue templates | `.md` issue forms (GitHub convention — do not move) |
 | `PULL_REQUEST_TEMPLATE.md` | GitHub PR template | single `.md` file (GitHub convention — do not move) |
-| `agents/` | Copilot agent definitions | `*.agent.md` files only |
-| `skills/*/` | Copilot skill definitions | `SKILL.md` per skill folder |
-| `instructions/` | Copilot instruction files | organized into subfolders: `component-files/`, `content-system/`, `design/`, `design-system/`, `global/`, `project-management/`, `setup/`, `tools/` |
+| `agents/` | Claude Code agent definitions | `*.agent.md` files only |
+| `skills/*/` | Claude Code skill definitions | `SKILL.md` per skill folder |
+| `instructions/` | Claude Code instruction files | organized into subfolders: `component-files/`, `content-system/`, `design/`, `design-system/`, `global/`, `project-management/`, `setup/`, `tools/` |
 | `imprint/` | Skill imprints (read-only snapshots) | mirrors `skills/` structure |
-| `prompts/` | Copilot prompt files | `*.prompt.md` files |
-| `copilot-instructions.md` | Global Copilot config | single file — references instructions |
+| `prompts/` | Claude Code prompt files | `*.prompt.md` files |
+| `CLAUDE.md` | Global Claude Code config | single file — references instructions |
 
 **Violations to flag:**
 - Documentation files (guides, how-tos, architecture docs) that belong in `.solution/docs/`

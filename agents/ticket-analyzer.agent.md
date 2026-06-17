@@ -8,7 +8,7 @@ hooks:
       env:
         COPILOT_AGENT_NAME: "ticket-analyzer"
 user-invocable: false
-tools: [read/readFile, edit/createFile, edit/editFiles, search/listDirectory, com.atlassian/atlassian-mcp-server/getJiraIssue]
+tools: [Bash, Read, Write, Edit, com.atlassian/atlassian-mcp-server/getJiraIssue]
 ---
 
 You analyze individual Jira tickets from a project manifest and extract structured data for downstream analysis. You do not aggregate, build dependency graphs, or produce the final analysis — that is Phase 3 work.

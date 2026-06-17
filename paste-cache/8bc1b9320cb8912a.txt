@@ -1,0 +1,195 @@
+>
+
+
+<div id="uc-checkout-container">
+    <div id="uc-status-message" style="display:none;" role="alert" aria-live="polite"></div>
+
+    
+    <form id="uc-payment-form" style="display:none;">
+        <input name="__RequestVerificationToken" type="hidden" value="GVbZ063_pIHmSxiEfrxjHQ1TS_TvczGZgn6bs1dUHg7kUBZ_VGNdTxeLxjJu8A1CuxBoOEHJlTlF4iQWn-hrBzsXfs3tTAf1Calo0aTRFU9TAsCSdv9F_wMxb6MTYLE_GfJ6Xo4cSqEnKi8TitHSIQ2">
+        <input type="hidden" name="UseExistingAddressRecordForBilling" value="0">
+        <input type="hidden" name="BillToEmailAddress">
+        <input type="hidden" name="couponCode">
+    </form>
+
+    <div id="uc-loading" class="uc-loading-state" aria-live="polite" style="display: none;">Loading payment form…</div>
+
+    <section class="uc-payment-selection">
+        <h3 class="uc-section-label">Select Payment Method</h3>
+        <div id="payment-buttons"><iframe src="https://testup.cybersource.com/uc/v1/assets/aPtE93CO-2Q4aUbX-wBxkVPrWkDpwl0BrFsKloH7YKqGyAgefopn0mnPrKKeL4-ze-kcycWJ9hL_qvDTaEIEqGQbyaGOlGUNi3u-7lHr5w-Mzi0urqQo2-Jnq1aoMsCY_eMS1ZOcADAhsUiMxwh0OFZE/buttonlist/buttonlist.html?cr=undefined#%7B%22chan%22%3A%22ad64951d-560c-48aa-baa5-88db212c9b7b%22%2C%22ctx%22%3A%22eyJraWQiOiJ6dSIsImFsZyI6IlJTMjU2In0.eyJmbHgiOnsiZGF0YSI6IksyMDk3WGwxVXhTVlRUaHpXMmtfbnFqclgySFkxS21ybHdid2NRY2lEQzJWTXJuS05rNVNUeTBfYVVuX2tkNlpCZ2hLNFRFSUtUc3ZQSWlpaTRhbFR0WE9MTUJtbGszX1E4anl1YVdId0h1WjhTa1hpVVRpMXdwSXl0Z0VwV1JyaVBYajBKVHRxQ3lJc2xhVXlHZ0FPMlNNR041VUtCN2FYblROaWg3dU9ScG5ESWlMdWZ2eE9hWHNJZmoxcEwyU29iNDU2WVBKWEo0YUJYRXlfUDRjY0JNXHUwMDNkIiwib3JpZ2luIjoiaHR0cHM6Ly90ZXN0ZmxleC5jeWJlcnNvdXJjZS5jb20iLCJ0b2tlbnNVcmwiOiJodHRwczovL3Rlc3RmbGV4LmN5YmVyc291cmNlLmNvbS9mbGV4L3YyL3Rva2Vucy91YyIsImNvbXBsZXRlVXJsIjoiaHR0cHM6Ly90ZXN0ZmxleC5jeWJlcnNvdXJjZS5jb20vZmxleC92Mi9jb21wbGV0ZSIsImp3ayI6eyJrdHkiOiJSU0EiLCJlIjoiQVFBQiIsInVzZSI6ImVuYyIsIm4iOiJ3dGhEcGdaNjI0ZHVBcUZ3aXRiU0tXUjM3TmlLZWE1T29ja0x6OFpYcmdGaVlPbXRiWURhVGxzS1l0MUtxNmE5QkszbTlzS21QLVBLcGRxOHFpSXJLaXJkSGo2VFUzOUF5akRFbi1lWlJFb1lOemdLalZkSHZfcURQd2phVlY2MmFCc3VCOUkyVUFZdWZzOUhpS3JzUW5KQTlWMzVEUHQ0ZU9QWmlXa2xDY1FGdEktcmNfdWFtU2k1dkxGazMxQ3EzbDlDaVpFUFZONnZ5bm9EZXJEUjRpRVNyajlLT25oZEJfcEFDVVRNYksyZFdwd1NOa2dYYW8wc2pzN3dESzFKbVlIVTN1NkRLemFmeWZmTUlWUVlBS3FyTkhOdGtUM1Vuck1WbHZWN2p3WWFrT3JTbUJDX2kwRUhGdTdXdHhwN2ZXTHdPN2QyR0wwakw2V0o4OElEaXciLCJraWQiOiIwN1VyUENWVDVMc0k4cW44ZFpqdWhoWEptRUJHT0d0eCJ9fSwiY3R4IjpbeyJkYXRhIjp7ImNsaWVudFZlcnNpb24iOiIxLjAuNCIsImNvdW50cnkiOiJVUyIsImxvY2FsZSI6ImVuX1VTIiwiY2FwdHVyZU1hbmRhdGUiOnsic2hpcFRvQ291bnRyaWVzIjpbXSwiYmlsbGluZ1R5cGUiOiJGVUxMIiwiY29tYm9DYXJkIjpmYWxzZSwicmVxdWVzdEVtYWlsIjpmYWxzZSwicmVxdWVzdFBob25lIjpmYWxzZSwicmVxdWVzdFNhdmVDcmVkZW50aWFscyI6ZmFsc2UsInJlcXVlc3RTaGlwcGluZyI6ZmFsc2UsInNob3dBY2NlcHRlZE5ldHdvcmtJY29ucyI6dHJ1ZSwic2hvd0NvbmZpcm1hdGlvblN0ZXAiOnRydWV9LCJjb21wbGV0ZU1hbmRhdGUiOnsidHlwZSI6IkNBUFRVUkUiLCJkZWNpc2lvbk1hbmFnZXIiOiJTS0lQIiwidHJhbnNhY3Rpb25JZCI6InozTVFDWmpiU0lHWDhwRlJNZmFpUjhPazBYZEMifSwiYWxsb3dlZENhcmROZXR3b3JrcyI6WyJWSVNBIiwiTUFTVEVSQ0FSRCIsIkFNRVgiLCJESVNDT1ZFUiJdLCJwcDg3dHN3ViI6IjdmYTYyMGE5LTE3MGUtNDA0Ni1iN2E5LTQ4Y2RkNjcwMDc2YyIsInNlcnZpY2VPcmlnaW4iOiJodHRwczovL3Rlc3R1cC5jeWJlcnNvdXJjZS5jb20iLCJjbGllbnRMaWJyYXJ5IjoiaHR0cHM6Ly90ZXN0dXAuY3liZXJzb3VyY2UuY29tL3VjL3YxL2Fzc2V0cy9hUHRFOTNDTy0yUTRhVWJYLXdCeGtWUHJXa0Rwd2wwQnJGc0tsb0g3WUtxR3lBZ2Vmb3BuMG1uUHJLS2VMNC16ZS1rY3ljV0o5aExfcXZEVGFFSUVxR1FieWFHT2xHVU5pM3UtN2xIcjV3LU16aTB1cnFRbzItSm5xMWFvTXNDWV9lTVMxWk9jQURBaHNVaU14d2gwT0ZaRS9VbmlmaWVkQ2hlY2tvdXQuanMiLCJsb2dnaW5nUGF0aCI6Ii91Yy92MS9sb2ctZXZlbnRzIiwiYXNzZXRzUGF0aCI6Ii91Yy92MS9hc3NldHMvYVB0RTkzQ08tMlE0YVViWC13QnhrVlByV2tEcHdsMEJyRnNLbG9IN1lLcUd5QWdlZm9wbjBtblByS0tlTDQtemUta2N5Y1dKOWhMX3F2RFRhRUlFcUdRYnlhR09sR1VOaTN1LTdsSHI1dy1NemkwdXJxUW8yLUpucTFhb01zQ1lfZU1TMVpPY0FEQWhzVWlNeHdoME9GWkUiLCJpZnJhbWVzIjp7Im1jZSI6Ii9tY2UvbWNlLmh0bWwiLCJidXR0b25zIjoiL2J1dHRvbmxpc3QvYnV0dG9ubGlzdC5odG1sIiwic3JjIjoiL3NlY3VyZS1yZW1vdGUtY29tbWVyY2Uvc3JjLmh0bWwiLCJjdHAiOiIvY3RwL2N0cC5odG1sIiwiZ29vZ2xlcGF5IjoiL2dvb2dsZXBheS9nb29nbGVwYXkuaHRtbCIsImFwcGxlcGF5IjoiL2FwcGxlcGF5L2FwcGxlcGF5Lmh0bWwiLCJwYXplIjoiL3BhemUvcGF6ZS5odG1sIiwiY2hlY2siOiIvY2hlY2svY2hlY2suaHRtbCIsImdhIjoiL2dhL2dhLmh0bWwiLCJvcmMiOiIvb3JjL29yYy5odG1sIiwidG0iOiIvdG0vdG0uaHRtbCIsImFwbSI6Ii9hcG0vYXBtLmh0bWwiLCJhcG0tc3RlcHBlciI6Ii9hcG0tc3RlcHBlci9hcG0tc3RlcHBlci5odG1sIiwidG1zdG9rZW4iOiIvdG1zdG9rZW4vdG1zdG9rZW4uaHRtbCIsInN0ZXB1cCI6Ii9zdGVwdXAvc3RlcHVwLmh0bWwiLCJwYXlwYWwiOiIvcGF5cGFsL3BheXBhbC5odG1sIn0sImNsaWVudExpYnJhcnlJbnRlZ3JpdHkiOiJzaGEyNTYtNVAvUUpvWlBqdUUwTlduL2VxUllFTDJJa2NtMnBXNUdPYjJDR3A5NFF5OFx1MDAzZCIsInRhcmdldE9yaWdpbnMiOlsiaHR0cHM6Ly9zdXBwb3J0LXN0b3JlZnJvbnQubmFoYi52ZWxpci5jb20iXSwiYWxsb3dlZFBheW1lbnRUeXBlcyI6WyJQQU5FTlRSWSJdLCJjbGllbnRSZWZlcmVuY2VJbmZvcm1hdGlvbiI6eyJjb2RlIjoiMTc4MTYyODE5MTU4MiIsImFwcGxpY2F0aW9uTmFtZSI6InVuaWZpZWRDaGVja291dCIsImFwcGxpY2F0aW9uVmVyc2lvbiI6IjEuMC40IiwiYXBwbGljYXRpb25Vc2VyIjoiVUMifSwib3JkZXJJbmZvcm1hdGlvbiI6eyJhbW91bnREZXRhaWxzIjp7InRvdGFsQW1vdW50IjoiMjI0Ljc1IiwiY3VycmVuY3kiOiJVU0QifX0sImFuYWx5dGljcyI6eyJnb29nbGUiOnsic2NyaXB0IjoiaHR0cHM6Ly93d3cuZ29vZ2xldGFnbWFuYWdlci5jb20vZ3RhZy9qcyIsImlkIjoiRy1URjgwNEROVjk5In0sImV2ZW50R3JvdXBJZCI6IjJrOGJIQjMzendTQ284UW9lX1ZPZFBRUHZnTXZ6N3RVeWpRRTNuMjk1SDVrIn0sImFwcGVhcmFuY2UiOnsidGhlbWUiOiJMSUdIVCIsInZhcmlhYmxlcyI6e319fSwidHlwZSI6InVjLTEuMC4wIn1dLCJpc3MiOiJGbGV4IEFQSSIsImV4cCI6MTc4MTYyOTA5MSwiaWF0IjoxNzgxNjI4MTkxLCJqdGkiOiJ5QWxrTjBMTkpwRnk3UE1HIn0.Ginp6G5trfx4lqhnnTGq1JDOnFCxKpsgakaL2YcgyacTZKK1uGbzPMquMhTS2Ny7QsZjvoVSETsdOmJD19FML2b9_nR0dBtNZ_9VSRlcEQs-PgWOg6IPoHI98I1fNzLMWiPnzpM5g1FoSTAmI6w9HCtORgehlafWlA9q77RJafoFEjuWXxa_WGkZM3KgiqJumTHOXE8KBuEVQvxJ3FiMJPbdqZ0NatDq50QSmBXHBOYhTO3rHgm1-Bffy3iw-04nrxqk3S7R7DJC_A77ezuqBNGIOH3YT-QxQFF-cy2ZaL208mqUL4GN9em87rr35kCv0ryBZRZXQvf9gXfoTS8mxQ%22%2C%22sidebar%22%3Afalse%2C%22refererOrigin%22%3A%22https%253A%252F%252Fsupport-storefront.nahb.velir.com%22%7D" width="100%" id="__buttonlist" style="border-width: medium; border-style: none; border-color: currentcolor; border-image: initial; height: 83px;" allowtransparency="true" allowpaymentrequest="" height="0">Browser not compatible.</iframe></div>
+    </section>
+
+    <section class="uc-payment-screen">
+        <h3 class="uc-section-label">Payment Details</h3>
+        <div id="payment-form"></div>
+    </section>
+
+</div>
+
+<script>
+(function () {
+    "use strict";
+
+    // Routes registered in RegisterCustomRoutes.cs
+    var getCaptureContextUrl = "/api/uc/GetCaptureContext";
+    var receiveConfirmationUrl = "/api/uc/ReceiveUnifiedCheckoutConfirmation";
+
+    function showStatus(msg, isError) {
+        var el = document.getElementById("uc-status-message");
+        el.textContent = msg;
+        el.style.display = "block";
+        el.style.color = isError ? "#c00" : "#333";
+        el.style.padding = "0.75em 0";
+        document.getElementById("uc-loading").style.display = "none";
+    }
+
+    // Step 1 — POST hidden form data to GetCaptureContext, receive capture context JWT + sessionToken
+    function init() {
+        console.log("[UC] init() — page origin:", window.location.origin);
+        var form = document.getElementById("uc-payment-form");
+        var formData = new FormData(form);
+
+        fetch(getCaptureContextUrl, {
+            method: "POST",
+            body: formData,
+            credentials: "same-origin"
+        })
+        .then(function (res) {
+            console.log("[UC] GetCaptureContext HTTP status:", res.status);
+            return res.json();
+        })
+        .then(function (data) {
+            console.log("[UC] GetCaptureContext response:", JSON.stringify({ success: data.success, zeroDollar: data.zeroDollar, error: data.error, hasCaptureContext: !!data.captureContext }));
+            if (!data.success) {
+                showStatus(data.error || "Unable to prepare payment. Please try again.", true);
+                return;
+            }
+            if (data.zeroDollar) {
+                window.location.reload();
+                return;
+            }
+            loadSDKAndMount(data.captureContext, data.sessionToken);
+        })
+        .catch(function (err) {
+            console.error("[UC] GetCaptureContext fetch error:", err);
+            showStatus("A network error occurred. Please refresh and try again.", true);
+        });
+    }
+
+    // Step 2 — Extract clientLibrary URL from capture context JWT payload and load the SDK
+    function loadSDKAndMount(captureContext, sessionToken) {
+        var clientLibraryUrl, clientLibraryIntegrity;
+        try {
+            // Support both the legacy ctx[0].data wrapper and the current v1 data shape.
+            var payloadB64 = captureContext.split(".")[1];
+            var padded = payloadB64 + "===".slice((payloadB64.length + 3) % 4);
+            var payloadJson = atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
+            var payload = JSON.parse(payloadJson);
+            var ctxData = payload.data || (payload.ctx && payload.ctx[0] && payload.ctx[0].data);
+            clientLibraryUrl = ctxData && ctxData.clientLibrary;
+            clientLibraryIntegrity = ctxData && ctxData.clientLibraryIntegrity;
+            console.log("[UC] clientLibrary:", clientLibraryUrl);
+        } catch (e) {
+            console.error("[UC] JWT parse error:", e);
+            showStatus("Unable to load payment form. Please refresh and try again.", true);
+            return;
+        }
+
+        if (!clientLibraryUrl) {
+            console.error("[UC] clientLibrary not found in capture context payload.");
+            showStatus("Payment configuration error. Please contact support.", true);
+            return;
+        }
+
+        var script = document.createElement("script");
+        script.src = clientLibraryUrl;
+        if (clientLibraryIntegrity) {
+            script.integrity = clientLibraryIntegrity;
+            script.crossOrigin = "anonymous";
+        }
+        script.onload = function () { mountCheckout(captureContext, sessionToken); };
+        script.onerror = function () { showStatus("Unable to load payment form. Please try again.", true); };
+        document.head.appendChild(script);
+    }
+
+    // Step 3 — Initialize the UC SDK and mount the payment widget
+    function mountCheckout(captureContext, sessionToken) {
+        var clientInstance;
+        var checkoutInstance;
+
+        function cleanup() {
+            try {
+                if (checkoutInstance && typeof checkoutInstance.destroy === "function") {
+                    checkoutInstance.destroy();
+                }
+            } catch (checkoutDestroyError) {
+                console.warn("[UC] checkout destroy error:", checkoutDestroyError);
+            }
+
+            try {
+                if (clientInstance && typeof clientInstance.destroy === "function") {
+                    clientInstance.destroy();
+                }
+            } catch (clientDestroyError) {
+                console.warn("[UC] client destroy error:", clientDestroyError);
+            }
+        }
+
+        // VAS.UnifiedCheckout is a factory function — returns Promise<client>
+        VAS.UnifiedCheckout(captureContext)
+            .then(function (client) {
+                clientInstance = client;
+                client.on("error", function (err) {
+                    console.error("[UC] client error:", err);
+                    showStatus((err && err.message) || "Payment form error. Please try again.", true);
+                });
+
+                return client.createCheckout({
+                    autoProcessing: false,
+                });
+            })
+            .then(function (checkout) {
+                checkoutInstance = checkout;
+                checkout.on("error", function (err) {
+                    console.error("[UC] checkout error:", err);
+                    showStatus((err && err.message) || "Payment form error. Please try again.", true);
+                });
+                
+                return checkout.mount({
+                    paymentSelection: '#payment-buttons',
+                    paymentScreen: '#payment-form'
+                });
+            })
+            .then(function (transientToken) {
+               
+                return submitToken(transientToken, sessionToken);
+            })
+            .then(function () {
+                cleanup();
+            })
+            .catch(function (err) {
+                console.error("[UC] mountCheckout error:", err);
+                cleanup();
+                showStatus((err && err.message) || "Unable to load payment form. Please try again.", true);
+            });
+
+        document.getElementById("uc-loading").style.display = "none";
+    }
+
+    // Step 4 — POST transient token to server for authorization + order submission
+    function submitToken(transientToken, sessionToken) {
+        var formData = new FormData();
+        formData.append("transientToken", transientToken);
+        formData.append("sessionToken", sessionToken);
+        var aft = document.querySelector("#uc-payment-form input[name='__RequestVerificationToken']");
+        if (aft) formData.append("__RequestVerificationToken", aft.value);
+
+        return fetch(receiveConfirmationUrl, {
+            method: "POST",
+            body: formData,
+            credentials: "same-origin"
+        })
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+            if (data.success && data.redirectUrl) {
+                wind

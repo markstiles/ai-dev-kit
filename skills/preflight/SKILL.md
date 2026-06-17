@@ -87,7 +87,7 @@ If `skipSitecoreItems: false` or unknown, run the full check:
 
 ### Check 3 — MCP Servers (always runs)
 
-Do NOT check `.vscode/mcp.json` via CLI — the only reliable test is calling the tools directly.
+Do NOT check for MCP config files via CLI — MCP servers can be registered in multiple locations (global `~/.claude/settings.json`, project `.claude/settings.json`). The only reliable test is calling the tools directly.
 
 **Run these two calls in parallel:**
 
@@ -126,7 +126,7 @@ Do NOT check `.vscode/mcp.json` via CLI — the only reliable test is calling th
 **Skip if** this check previously passed AND the current run is a smart re-run.
 
 Attempt to read these files and confirm they are accessible:
-- `copilot-instructions.md`
+- `CLAUDE.md`
 - `instructions/global/solution-context.instructions.md`
 - `instructions/component-files/nextjs-guidelines.instructions.md`
 - `.solution/project-config.json`
@@ -150,8 +150,8 @@ Read `.solution/developer-config.json` and determine the action based on its sta
 
 | State | Action |
 |---|---|
-| File **missing** | Create it with defaults (`skipSitecoreItems: false`, `skipComponentTests: false`) + cached MCP data from Check 3. Report CREATED WITH DEFAULTS. |
-| File **present**, missing any MCP probe fields | Refresh: merge cached MCP data from Check 3 into the existing file. Do NOT modify `skipSitecoreItems` or `skipComponentTests`. Report REFRESHED. |
+| File **missing** | Create it with defaults (`skipSitecoreItems: false`) + cached MCP data from Check 3. Report CREATED WITH DEFAULTS. |
+| File **present**, missing any MCP probe fields | Refresh: merge cached MCP data from Check 3 into the existing file. Do NOT modify `skipSitecoreItems`. Report REFRESHED. |
 | File **present**, all fields populated | No-op. Report PASS. |
 
 **Write (or merge into) `.solution/developer-config.json`:**
@@ -159,7 +159,6 @@ Read `.solution/developer-config.json` and determine the action based on its sta
 ```json
 {
   "skipSitecoreItems": "<preserved or false>",
-  "skipComponentTests": "<preserved or false>",
   "figmaPlan": "<starter|professional|org|enterprise|null>",
   "figmaSeat": "<viewer|dev|full|null>",
   "figmaMcpStatus": "<connected|unavailable|error>",
@@ -190,7 +189,7 @@ Read `.solution/developer-config.json` and determine the action based on its sta
 **Merge rules:**
 - Preserve any keys not listed above.
 - Overwrite `figma*`, `atlassian*`, and `preflight` keys with freshly probed/computed values.
-- Do NOT overwrite `skipSitecoreItems` or `skipComponentTests` if already set.
+- Do NOT overwrite `skipSitecoreItems` if already set.
 - For smart re-runs: merge only the checks that ran — carry forward stored values for skipped checks.
 
 **Downstream guidance surfaced in Detail column:**
@@ -201,7 +200,6 @@ Read `.solution/developer-config.json` and determine the action based on its sta
 ```json
 {
   "skipSitecoreItems": false,
-  "skipComponentTests": false,
   "figmaPlan": null,
   "figmaSeat": null,
   "figmaMcpStatus": "unavailable",
@@ -296,9 +294,9 @@ If OVERALL is PASS with no MISSING or WARN items, omit Remediation Steps entirel
 
 | Failure | Remediation |
 |---------|-------------|
-| Jira `lookupJiraAccountId` fails | Open Command Palette (Cmd/Ctrl+Shift+P) → "MCP: List Servers" → start/reconnect the Atlassian server. Verify your API token is valid at https://id.atlassian.com/manage-profile/security/api-tokens. |
-| Figma `whoami` fails | Restart the Figma MCP server in the MCP Servers panel. Verify your Figma personal access token at https://www.figma.com/developers/api#access-tokens. |
-| Confluence config missing | Add the Confluence MCP server entry to `.vscode/mcp.json` (uses the same Atlassian API token as Jira). Non-blocking — tested on-demand when a ticket references Confluence. |
+| Jira `lookupJiraAccountId` fails | Run `! claude mcp list` to verify the Atlassian server is configured. Add or update the entry in `~/.claude/settings.json` under `"mcpServers"`. Verify your API token at https://id.atlassian.com/manage-profile/security/api-tokens. |
+| Figma `whoami` fails | Run `! claude mcp list` to verify the Figma server is configured. Add or update the entry in `~/.claude/settings.json`. Verify your Figma personal access token at https://www.figma.com/developers/api#access-tokens. |
+| Confluence config missing | Add the Confluence MCP server entry to `~/.claude/settings.json` under `"mcpServers"` (uses the same Atlassian API token as Jira). Non-blocking — tested on-demand when a ticket references Confluence. |
 
 ### Check 4 — Jira Project Key
 

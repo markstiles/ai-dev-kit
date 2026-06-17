@@ -8,7 +8,7 @@ hooks:
       env:
         COPILOT_AGENT_NAME: "ticket-variable-gatherer"
 user-invocable: false
-tools: [read/readFile, com.atlassian/atlassian-mcp-server/getJiraIssue, com.atlassian/atlassian-mcp-server/getJiraIssueRemoteIssueLinks, com.atlassian/atlassian-mcp-server/searchJiraIssuesUsingJql]
+tools: [Read, com.atlassian/atlassian-mcp-server/getJiraIssue, com.atlassian/atlassian-mcp-server/getJiraIssueRemoteIssueLinks, com.atlassian/atlassian-mcp-server/searchJiraIssuesUsingJql]
 ---
 
 You fetch and classify a set of Jira tickets, trace dependencies between them, and return a build plan. You do not build anything, run CLI commands, or create files.

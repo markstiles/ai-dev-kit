@@ -8,7 +8,7 @@ All creation operations use the **Sitecore Authoring CLI** (`packages/cli/`) whi
 
 ## CLI SETUP
 
-The **Preflight agent** (Check 1) validates that the CLI is built, `.env` is configured, and authentication is working. If preflight has passed, no additional CLI setup is needed before running rendering commands.
+The **preflight skill** (Check 1) validates that the CLI is built, `.env` is configured, and authentication is working. If preflight has passed, no additional CLI setup is needed before running rendering commands.
 
 If you are running rendering commands **outside** the Development agent workflow (e.g., manual CLI usage), verify the CLI is operational:
 

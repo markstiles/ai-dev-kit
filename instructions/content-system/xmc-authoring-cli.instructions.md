@@ -65,7 +65,7 @@ Create an API token at: https://id.atlassian.com/manage-profile/security/api-tok
 
 When both are set and the download URL contains `atlassian.com` or `atlassian.net`, the CLI automatically adds Basic auth. No `--header` flag is needed.
 
-The **Preflight agent** validates that these credentials are present and working. If they are missing or invalid, preflight will report a failure before any build work begins.
+The **preflight skill** validates that these credentials are present and working. If they are missing or invalid, preflight will report a failure before any build work begins.
 
 ### Authentication Troubleshooting
 

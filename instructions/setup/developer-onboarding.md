@@ -93,7 +93,7 @@ Quick rule:
 | `@Project Management` | Analyze project backlog before development    | Manifest + analysis JSON in `.solution/projects/`       |
 | `@Development`        | Build from one or more Jira tickets           | Component/page/enumeration outputs + commits            |
 | `@Content Migration`  | Migrate external content into Sitecore        | Export/plan/import definitions                          |
-| `@DesignSystem`       | Sync token changes from Figma                 | Theme CSS, font config, text utilities, component rules |
+| `@Development` (design-system-sync skill) | Sync token changes from Figma    | Theme CSS, font config, text utilities, component rules |
 | `@Diagnostics`        | Audit workflow health and instruction quality | Read-only diagnostic report                             |
 
 ### When to run Project Management first

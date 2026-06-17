@@ -1,6 +1,6 @@
 # Project Context
 
-This file contains core instructions for GitHub Copilot to ensure consistent, high-quality code generation that aligns with our company's development standards. This is part of an instruction set to apply globally across all Copilot interactions.
+This file contains core instructions for Claude Code to ensure consistent, high-quality code generation that aligns with our company's development standards. This is part of an instruction set to apply globally across all Claude Code sessions.
 
 ## Primary Objective
 
@@ -32,8 +32,8 @@ Do not relying on project context information or local file paths unless instruc
 
 ## Cross-Platform Terminal Execution
 
-The user's machine operating system is passed to your context via the `<environment_info>` tag. 
-Whenever you execute terminal commands using the `run_in_terminal` tool, you must strictly align the commands with the user's OS:
+The user's machine operating system is available in your system context.
+Whenever you execute terminal commands, you must strictly align the commands with the user's OS:
 - **Windows**: Use native PowerShell cmdlets (e.g., `Get-Content`, `Get-ChildItem`, `Remove-Item`) instead of Linux tools (`cat`, `ls`, `rm`, `head`, `grep`).
 - **Unix/Linux/macOS**: Use standard bash utilities.
 Do not assume a Unix environment if the user is on Windows unless explicitly running inside WSL.
@@ -71,10 +71,10 @@ When provided with a Figma design link in a JIRA ticket, you should analyze the 
 
 ### Parallel Execution (Agent Subagents)
 
-When building complex or high-volume workflows (like web crawling or batch processing), push orchestration to the Agent layer using `#runSubagent` and `context: fork` (in SKILL.md).
+When building complex or high-volume workflows (like web crawling or batch processing), push orchestration to the Agent layer using the `Agent` tool with `subagent_type: "fork"` for context-sharing workers.
 
 - **"Fat Agent / Thin Skill" Architecture**: Avoid writing rigid, single-threaded Node.js loops. Instead, design single-purpose, stateless workers (e.g., `playwright-parallel-crawler` or `extract-glossary-chunk`) that the Agent can dispatch concurrently. This prevents independent failures from crashing the entire queue.
-- Use the `/fleet` command or `#runSubagent` directives to spin up multiple instances of a skill simultaneously across different forks without muddying the main conversation history.
+- Use the `Agent` tool to spin up multiple instances of a skill simultaneously across different forks without muddying the main conversation history.
 
 ### Data Ingestion & Web Application Firewalls (WAF)
 

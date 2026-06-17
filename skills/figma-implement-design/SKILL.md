@@ -307,15 +307,7 @@ The `FigmaDefault` story will fail to render correctly if `layout: 'fullscreen'`
 
 ### Step 9: Offer Automated Testing
 
-After the component files and `FigmaDefault` story are created, check the developer config:
-
-```bash
-cat .solution/developer-config.json 2>/dev/null || echo "{}"
-```
-
-If `skipComponentTests` is `true` in the config, **skip this step entirely** — do not offer or mention testing. The developer will trigger it manually when they are ready.
-
-Otherwise, ask:
+After the component files and `FigmaDefault` story are created, ask:
 
 > *"The component and FigmaDefault story are ready. Would you like to run automated testing now? This will compare the Storybook rendering against Figma and check accessibility and VXA conventions."*
 

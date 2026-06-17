@@ -9,22 +9,11 @@ hooks:
         COPILOT_AGENT_NAME: "Content Migration"
 tools:
   [
-    execute/getTerminalOutput,
-    execute/awaitTerminal,
-    execute/killTerminal,
-    execute/runInTerminal,
-    read/readFile,
-    read/problems,
-    read/viewImage,
-    read/terminalSelection,
-    read/terminalLastCommand,
-    edit/createFile,
-    edit/editFiles,
-    search/codebase,
-    search/fileSearch,
-    search/listDirectory,
-    search/textSearch,
-    search/searchSubagent,
+    Bash,
+    Read,
+    Write,
+    Edit,
+    Agent,
     com.atlassian/atlassian-mcp-server/fetchAtlassian,
     com.atlassian/atlassian-mcp-server/getAccessibleAtlassianResources,
     com.atlassian/atlassian-mcp-server/getJiraIssue,
@@ -480,7 +469,7 @@ Migration plan architectures are **decoupled and highly variable**. Different cl
 There is no rigid JSON schema enforced by this agent for the plan. Instead:
 
 1. Always adapt to the project's strategy configuration outlined in `instructions/client-specific/` or `.solution/migrations/<site>/` before drafting a Plan.
-2. Plan outputs might be standard CLI flat JSON lists, OR they might be runbook markdown workflows that direct custom NodeJS ingestion scripts and `#runSubagent` skills.
+2. Plan outputs might be standard CLI flat JSON lists, OR they might be runbook markdown workflows that direct custom NodeJS ingestion scripts and agent-dispatched skills.
 
 ## Phase 1 — Export Plan
 
