@@ -1,6 +1,6 @@
 ---
 name: generate-component-rules
-description: "Phase 1.9 of the design-system sync pipeline. Generates design-system instruction docs from theme CSS + codebase. Dispatched by @DesignSystem. Trigger phrases: 'rebuild component rules', 'regenerate design docs', 'sync instruction files after token run', 'component rules are stale'."
+description: "Phase 1.9 of the design-system sync pipeline. Generates design-system instruction docs from theme CSS + codebase. Dispatched by the design-system-sync skill. Trigger phrases: 'rebuild component rules', 'regenerate design docs', 'sync instruction files after token run', 'component rules are stale'."
 model: sonnet
 effort: high
 ---
@@ -8,7 +8,7 @@ effort: high
 # Generate Component & Token Rules
 
 ## Context
-- Orchestrated by `@DesignSystem` as phase 1.9 of the Ralph loop.
+- Orchestrated by the `design-system-sync` skill as phase 1.9 of the Ralph loop.
 - Source of truth: `src/styles/themes/{theme}.css` + `src/styles/themes/inline.css`
 - Token tables: generated deterministically by `$HOME/.claude/cli/bin/cli.js design-system:generate-docs`
 - No Figma connection required.

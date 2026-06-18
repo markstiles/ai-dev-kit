@@ -1,6 +1,6 @@
 # Design System Sync — Pipeline & CLI Reference
 
-End-to-end reference for the design-system sync workflow: how the `@DesignSystem` orchestrator runs, the phases it dispatches, the state file it pivots on, and the full set of `vxa` CLI commands that support the pipeline.
+End-to-end reference for the design-system sync workflow: how the `design-system-sync` orchestrator runs, the phases it dispatches, the state file it pivots on, and the full set of `vxa` CLI commands that support the pipeline.
 
 If you only want to run a sync, start at the [Quick Start](#quick-start) and let the orchestrator drive everything. The rest of this doc is the contract that skills, agents, and human operators all share.
 
@@ -24,7 +24,7 @@ If you only want to run a sync, start at the [Quick Start](#quick-start) and let
 ```bash
 # 1. Make sure your active project in .solution/project-config.json has figmaFileUrl set.
 # 2. Hand off to the orchestrator (from the Development agent or directly):
-#    @DesignSystem fileKey: <fileKey>
+#    design-system-sync fileKey: <fileKey>
 #
 # The orchestrator will:
 #   - call `vxa design-system:state init` if no state exists
@@ -34,7 +34,7 @@ If you only want to run a sync, start at the [Quick Start](#quick-start) and let
 #   - exit when all phases are `complete` or `skipped`
 ```
 
-To resume an interrupted run, just invoke `@DesignSystem` again — it picks up from the next pending unit recorded in the state file.
+To resume an interrupted run, just invoke `design-system-sync` again — it picks up from the next pending unit recorded in the state file.
 
 ---
 
@@ -44,7 +44,7 @@ The pipeline is a **Ralph loop**: a single orchestrator that, on every tick, ask
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│  @DesignSystem orchestrator   (.github/agents/design-system…)   │
+│  design-system-sync orchestrator   (.github/agents/design-system…)   │
 │                                                                 │
 │   ┌───────────────────────┐    ┌────────────────────────┐       │
 │   │ vxa design-system:    │    │ vxa design-system:run  │       │
@@ -297,11 +297,11 @@ Convert hex → OKLCH (used during base-component sync to find the closest seman
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | `Skill <skill> returned but state did not advance.` | The worker exited without calling `vxa design-system:state set …`. | Inspect the worker's output. Re-run after fixing the worker — the orchestrator refuses to retry the same unit silently. |
-| `Theme CSS files are stale (fileKey mismatch). Re-run the tokens phase before fonts.` | `phases.fonts` ran but `themes/brand-*.css` headers reference a different `fileKey`. | Run `vxa design-system:state set --phase tokens --status pending --force` then re-invoke `@DesignSystem`. |
+| `Theme CSS files are stale (fileKey mismatch). Re-run the tokens phase before fonts.` | `phases.fonts` ran but `themes/brand-*.css` headers reference a different `fileKey`. | Run `vxa design-system:state set --phase tokens --status pending --force` then re-invoke `design-system-sync`. |
 | `mtime guard: refusing component:complete for '<Name>' …` | The base-component sync skill called `component:complete` but the source file mtime is older than `phases.baseComponents.startedAt`. Usually means the skill didn't actually edit the file. | Verify the skill's edit landed. `--allow-stale-mtime` exists as a test escape hatch. |
 | `Generated CSS validation failed for phase '<phase>': N error(s) …` | `audit:generated-css` flagged structural errors in the generated CSS. | Run `vxa audit:generated-css` for the full list. Fix and re-run the phase. `--force` bypass exists but isn't recommended. |
 | `baseComponents.discovered already populated (<N> entries).` | `figma-sync-base-component-discover` was re-invoked. | If you really need to redo discovery: `vxa design-system:state set --phase baseComponents --status pending --force` and clear `discovered`. |
-| `State file uses schemaVersion N — this orchestrator only supports v1.` | Future schema. | Update `@DesignSystem` agent (or roll back the CLI). |
+| `State file uses schemaVersion N — this orchestrator only supports v1.` | Future schema. | Update `design-system-sync` agent (or roll back the CLI). |
 | Pipeline pauses unexpectedly between components | `phases.baseComponents.stopAfterComponent` is set, or `autoContinueAfterEach` is `false`. | `vxa design-system:state set --phase baseComponents --clear-stop-after` and/or `--auto-continue`. |
 | `audit:token-refs` reports unresolved `--vxa-*` refs after a sync | A token used in code was renamed/removed in Figma. | Inspect the report; either rename the code reference or restore the token in Figma and re-run `tokens`. `audit:theme-parity --write-fallbacks` can patch the gap brand-wise. |
 

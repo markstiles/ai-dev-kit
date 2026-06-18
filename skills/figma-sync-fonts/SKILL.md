@@ -1,13 +1,13 @@
 ---
 name: figma-sync-fonts
-description: "Phase 1.5 of the design-system sync pipeline. After tokens are written, detect Google fonts referenced by the generated typography tokens and update FontContext.tsx accordingly. Dispatched by the @DesignSystem orchestrator. Do NOT invoke directly."
+description: "Phase 1.5 of the design-system sync pipeline. After tokens are written, detect Google fonts referenced by the generated typography tokens and update FontContext.tsx accordingly. Dispatched by the design-system-sync skill. Do NOT invoke directly."
 model: sonnet
 effort: medium
 ---
 
 # Figma Sync Fonts
 
-One unit of the Ralph loop driven by `@DesignSystem`. Reads the freshly written theme CSS, classifies each font family as Google or local, updates `FontContext.tsx` for any new Google fonts, and marks `phases.fonts` complete.
+One unit of the Ralph loop driven by the `design-system-sync` skill. Reads the freshly written theme CSS, classifies each font family as Google or local, updates `FontContext.tsx` for any new Google fonts, and marks `phases.fonts` complete.
 
 ## Inputs
 

@@ -82,7 +82,7 @@ The code "looked fine" visually but was a system-level mess requiring full devel
 | Concern | Monday.com | VXA |
 |---|---|---|
 | **Component catalog** (what exists, valid props, variants) | MCP tool call → structured JSON response | `components.instructions.md` (CVA patterns, primitive catalog, composition rules) + `component-map.ts` |
-| **Token values** (colors, spacing, typography, radii) | MCP tool call → structured token data | `colors.instructions.md`, `spacing.instructions.md`, `typography.instructions.md` — all auto-generated from Figma via `@DesignSystem` pipeline |
+| **Token values** (colors, spacing, typography, radii) | MCP tool call → structured token data | `colors.instructions.md`, `spacing.instructions.md`, `typography.instructions.md` — all auto-generated from Figma via `design-system-sync` pipeline |
 | **Token usage rules** (which classes to use, forbidden patterns) | Embedded in MCP response hints | `components.instructions.md` (Tokenized Styling section + Forbidden patterns list) + `tailwind.instructions.md` (CSS architecture) |
 | **Component file structure** (how to generate each file) | Not described (single codebase convention) | **11 `nextjs-file-*.instructions.md` files** — one per file type: props, variant, mock, story, hooks, utilities, dictionary, main component, GraphQL variants |
 | **Accessibility rules** | Baked into MCP context response | `accessibility.instructions.md` (WCAG reference) + `accessibility-performance.md` (VXA-specific ARIA patterns) + rules inline in `components.instructions.md` |
@@ -142,7 +142,7 @@ CMS integration     N/A                                   xmc-renderings.instruc
 
 4. **Token extraction pipeline** — The 5-path cascade in `figma-developer` (Plugin API → Token Reference page → node-level `get_variable_defs` → `get_design_context` → manual JSON export) is more robust than what Monday describes. They don't discuss handling partial extractions or incremental token sync.
 
-5. **Design system orchestrator** — The `@DesignSystem` Ralph loop with state-file-driven phase progression is more sophisticated than Monday's single-pass agent.
+5. **Design system orchestrator** — The `design-system-sync` Ralph loop with state-file-driven phase progression is more sophisticated than Monday's single-pass agent.
 
 6. **Multi-brand support** — VXA handles `brand-a`, `brand-a-dark`, `brand-b`, `brand-b-dark` theme modes with runtime switching via CSS class selectors. Monday doesn't mention multi-brand theming.
 

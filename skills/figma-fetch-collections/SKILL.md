@@ -1,13 +1,13 @@
 ---
 name: figma-fetch-collections
-description: "Phase 0.5 of the design-system sync pipeline. Fetches every Figma variable collection and persists each as its own JSON file under .solution/collections/. The only phase with Figma access for token data. Dispatched by the @DesignSystem orchestrator. Do NOT invoke directly."
+description: "Phase 0.5 of the design-system sync pipeline. Fetches every Figma variable collection and persists each as its own JSON file under .solution/collections/. The only phase with Figma access for token data. Dispatched by the design-system-sync skill. Do NOT invoke directly."
 model: opus
 effort: high
 ---
 
 # Figma Fetch Collections
 
-One unit of the Ralph loop driven by `@DesignSystem`. Pulls **every** Figma variable collection (resolving Path A or Path B based on `extractionPath`) and writes one JSON file per collection under `.solution/collections/`. Downstream token-transform phases (`tokens`, `fonts`) read **exclusively** from those files — no Figma MCP access.
+One unit of the Ralph loop driven by the `design-system-sync` skill. Pulls **every** Figma variable collection (resolving Path A or Path B based on `extractionPath`) and writes one JSON file per collection under `.solution/collections/`. Downstream token-transform phases (`tokens`, `fonts`) read **exclusively** from those files — no Figma MCP access.
 
 ## Read-Only Gate
 

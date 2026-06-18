@@ -373,7 +373,7 @@ globals.css: [no changes / added N imports]
 
 ## Step 6 — Update the design-system state file (orchestrator-invoked only)
 
-If this skill was launched by the `@DesignSystem` orchestrator (state file exists and `phases.fetch.status === "complete"`), record the result so the orchestrator can advance.
+If this skill was launched by the `design-system-sync` orchestrator (state file exists and `phases.fetch.status === "complete"`), record the result so the orchestrator can advance.
 
 ### 6a — Compute `tokenHash`
 

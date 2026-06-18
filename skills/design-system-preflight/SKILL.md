@@ -1,13 +1,13 @@
 ---
 name: design-system-preflight
-description: "Phase 0 of the design-system sync pipeline. Validates the Figma fileKey, resolves the docs directory, reads/initializes the extraction path, and creates `.solution/design-system-state.json` if missing. Dispatched by the @DesignSystem orchestrator. Do NOT invoke directly — go through the orchestrator."
+description: "Phase 0 of the design-system sync pipeline. Validates the Figma fileKey, resolves the docs directory, reads/initializes the extraction path, and creates `.solution/design-system-state.json` if missing. Dispatched by the design-system-sync skill. Do NOT invoke directly — go through the skill."
 model: sonnet
 effort: low
 ---
 
 # Design-System Preflight
 
-One unit of the Ralph loop driven by `@DesignSystem`. Validates inputs and ensures the state file exists with the correct top-level fields, then marks `phases.preflight` as complete.
+One unit of the Ralph loop driven by the `design-system-sync` skill. Validates inputs and ensures the state file exists with the correct top-level fields, then marks `phases.preflight` as complete.
 
 ## Read-Only Gate
 

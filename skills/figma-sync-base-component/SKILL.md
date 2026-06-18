@@ -7,7 +7,7 @@ effort: high
 
 # Figma Sync Base Component (single)
 
-One unit of the Ralph loop driven by `@DesignSystem`. Syncs **exactly one** base component to its Figma design, then writes the result into the `phases.baseComponents.completed` (or `.failed`) array. The orchestrator dispatches this skill once per component so each component gets a fresh subagent budget.
+One unit of the Ralph loop driven by `design-system-sync`. Syncs **exactly one** base component to its Figma design, then writes the result into the `phases.baseComponents.completed` (or `.failed`) array. The orchestrator dispatches this skill once per component so each component gets a fresh subagent budget.
 
 > **State writes go through `node "$HOME/.claude/cli/bin/cli.js" design-system:state component:complete | component:skip | component:fail` only.** Do not edit `design-system-state.json` directly or via `node --input-type=module` heredocs.
 

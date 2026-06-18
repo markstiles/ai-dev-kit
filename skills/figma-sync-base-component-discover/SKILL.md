@@ -7,7 +7,7 @@ effort: medium
 
 # Figma Sync Base Component — Discover
 
-One unit of the Ralph loop driven by `@DesignSystem`. Runs **once per pipeline run**. Lists every base component on the Figma "ShadCN" page, matches each to a code file under `src/components/vxa/ui/` (or `image/`), and writes the `discovered` array to the state file. Per-component sync runs in subsequent loop iterations via `figma-sync-base-component`.
+One unit of the Ralph loop driven by `design-system-sync`. Runs **once per pipeline run**. Lists every base component on the Figma "ShadCN" page, matches each to a code file under `src/components/vxa/ui/` (or `image/`), and writes the `discovered` array to the state file. Per-component sync runs in subsequent loop iterations via `figma-sync-base-component`.
 
 ## Inputs
 

@@ -73,150 +73,78 @@ This document outlines the styling conventions and best practices for implementi
     3. Any missing variables should be flagged or added to ensure the Tailwind config is always up to date with Figma.
 - This ensures design fidelity and reduces drift between design and implementation.
 
+## Design Tokens
+
+> **Project-specific values** — color, typography, spacing, and container tokens change per project. Always source the correct values from the project's instruction files in the `instructions/` directory rather than relying on any hardcoded defaults:
+>
+> | Token category | Instruction file |
+> |---|---|
+> | Colors | `instructions/design-system/colors.instructions.md` |
+> | Typography | `instructions/design-system/typography.instructions.md` |
+> | Spacing | `instructions/design-system/spacing.instructions.md` |
+> | Components & containers | `instructions/design-system/components.instructions.md` |
+>
+> If a file does not yet exist for a category, consult the generated theme CSS in `/headapps/nextjs-content-sdk/src/styles/themes/` and the `inline.css` mapping as the source of truth.
+
 ## Color System
 
-### Primary Colors
+Refer to `instructions/design-system/colors.instructions.md` for the full project color token reference (primary, secondary, accent, UI, and feedback colors) including Figma tokens, CSS variables, Tailwind classes, and OKLCH values.
 
-These colors are used for primary UI elements, CTAs, and key interaction points.
+The general token-to-class pattern follows:
 
-| Figma Token       | Figma Value      | CSS Variable                | Tailwind Class            | OKLCH Value                  | Usage                   |
-|-------------------|-----------------|-----------------------------|--------------------------|-----------------------------|-----------------------|
-| primary           | #D1563C         | `--vxa-color-primary`       | `bg-primary`             | `oklch(55.79% 0.21 23.27)` | Primary backgrounds     |
-| primaryForeground | #FFFFFF         | `--vxa-color-primary-foreground` | `text-primary-foreground` | `oklch(100% 0 0)`         | Text on primary bg      |
-| primaryHover      | #B84C34         | `--vxa-color-primary-hover` | `hover:bg-primary-hover` | `oklch(41.06% 0.1649 25.74)` | Primary hover state     |
-| secondary         | #EDEFF3         | `--vxa-color-secondary`     | `bg-secondary`           | `oklch(97.58% 0.0054 95.1)` | Secondary backgrounds   |
-| secondaryForeground | #000000       | `--vxa-color-secondary-foreground` | `text-secondary-foreground` | `oklch(0% 0 0)`  | Text on secondary bg    |
-
-### Accent Colors
-
-These colors are used for accents, highlights, and supporting UI elements.
-
-| Figma Token       | Figma Value      | CSS Variable                | Tailwind Class            | OKLCH Value                  | Usage                   |
-|-------------------|-----------------|-----------------------------|--------------------------|-----------------------------|-----------------------|
-| accent            | #EAB588         | `--vxa-color-accent`        | `bg-accent`              | `oklch(98.53% 0.0029 84.56)` | Accent backgrounds      |
-| accentForeground  | #000000         | `--vxa-color-accent-foreground` | `text-accent-foreground` | `oklch(0% 0 0)`       | Text on accent bg        |
-| accent2           | #000000         | `--vxa-color-accent-2`      | `bg-accent-2`            | `oklch(0% 0 0)`              | Secondary accent bg     |
-| accent2Foreground | #FFFFFF         | `--vxa-color-accent-2-foreground` | `text-accent-2-foreground` | `oklch(100% 0 0)` | Text on accent-2 bg     |
-
-### UI Colors
-
-These colors are used for backgrounds, cards, borders, and other UI elements.
-
-| Figma Token       | Figma Value      | CSS Variable                | Tailwind Class            | OKLCH Value                  | Usage                   |
-|-------------------|-----------------|-----------------------------|--------------------------|-----------------------------|-----------------------|
-| background        | #FFFFFF         | `--vxa-color-background`    | `bg-background`          | `oklch(100% 0 0)`            | Page backgrounds        |
-| foreground        | #000000         | `--vxa-color-foreground`    | `text-foreground`        | `oklch(0% 0 0)`              | General text            |
-| card              | #FFFFFF         | `--vxa-color-card`          | `bg-card`                | `oklch(100% 0 0)`            | Card backgrounds        |
-| cardForeground    | #000000         | `--vxa-color-card-foreground` | `text-card-foreground`  | `oklch(0% 0 0)`            | Text on cards           |
-| border            | #E6E6E6         | `--vxa-color-border`        | `border-border`          | `oklch(47.48% 0 0)`          | Borders                 |
-| muted             | #E6E6E6         | `--vxa-color-muted`         | `bg-muted`               | `oklch(99.05% 0.0026 106.45)`| Muted backgrounds       |
-| mutedForeground   | #717171         | `--vxa-color-muted-foreground` | `text-muted-foreground` | `oklch(98.1% 0.0053 106.5)`| Muted text              |
-
-### Feedback Colors
-
-These colors are used for alerts, notifications, and feedback.
-
-| Figma Token       | Figma Value      | CSS Variable                | Tailwind Class            | OKLCH Value                  | Usage                   |
-|-------------------|-----------------|-----------------------------|--------------------------|-----------------------------|-----------------------|
-| destructive       | #D1563C         | `--vxa-color-destructive`   | `bg-destructive`         | `oklch(55.79% 0.21 23.27)` | Error states            |
-| alert1            | #4C8BF5         | `--vxa-color-alert-1`       | `bg-alert-1`             | `oklch(41.06% 0.1649 25.74)` | Information alerts      |
-| alert2            | #FFAA42         | `--vxa-color-alert-2`       | `bg-alert-2`             | `oklch(36.18% 0.0922 257.48)`| Warning alerts          |
-| alert3            | #E64A19         | `--vxa-color-alert-3`       | `bg-alert-3`             | `oklch(85.36% 0.1745 87.53)` | Error alerts            |
+| CSS Variable prefix | Tailwind class prefix | Example |
+|---|---|---|
+| `--vxa-color-primary` | `bg-primary` / `text-primary-foreground` | Primary backgrounds and text |
+| `--vxa-color-secondary` | `bg-secondary` / `text-secondary-foreground` | Secondary backgrounds and text |
+| `--vxa-color-accent` | `bg-accent` / `text-accent-foreground` | Accent highlights |
+| `--vxa-color-background` | `bg-background` | Page backgrounds |
+| `--vxa-color-foreground` | `text-foreground` | General text |
+| `--vxa-color-border` | `border-border` | Borders |
+| `--vxa-color-muted` | `bg-muted` / `text-muted-foreground` | Muted elements |
+| `--vxa-color-destructive` | `bg-destructive` | Error states |
 
 ## Typography
 
-### Font Sizes — Fluid Clamp System
+Refer to `instructions/design-system/typography.instructions.md` for the full project typography token reference including fluid font sizes, line heights, font weights, and font families.
 
-VXA uses a CSS `clamp()` fluid typography system. Font size tokens are stored in Figma as `-min`/`-max` FLOAT pairs under `fontSize/`, paired with a single `lineHeight/` value.
+### Fluid Font Size Pattern
 
-#### Figma Token Convention
-
-| Figma Token Pair | CSS Variable | Tailwind Class |
-|---|---|---|
-| `fontSize/heading-a-min` + `fontSize/heading-a-max` | `--vxa-font-size-heading-a-fluid` | `text-heading-a-fluid` |
-| `fontSize/heading-b-min` + `fontSize/heading-b-max` | `--vxa-font-size-heading-b-fluid` | `text-heading-b-fluid` |
-| `fontSize/heading-c-min` + `fontSize/heading-c-max` | `--vxa-font-size-heading-c-fluid` | `text-heading-c-fluid` |
-| `fontSize/body-lg-min` + `fontSize/body-lg-max` | `--vxa-font-size-body-lg-fluid` | `text-body-lg-fluid` |
-| `fontSize/body-base-min` + `fontSize/body-base-max` | `--vxa-font-size-body-base-fluid` | `text-body-base-fluid` |
-| `fontSize/body-sm-min` + `fontSize/body-sm-max` | `--vxa-font-size-body-sm-fluid` | `text-body-sm-fluid` |
-
-#### Two-Class Pattern (Required)
-
-Always apply text size and line-height together:
+VXA uses a CSS `clamp()` fluid typography system. Font size tokens are stored in Figma as `-min`/`-max` FLOAT pairs under `fontSize/`, paired with a single `lineHeight/` value. The project instruction file lists all available scale steps.
 
 ```html
 <h1 class="text-heading-a-fluid">Heading</h1>
 <p class="text-body-base-fluid">Body text</p>
 ```
 
-**IMPORTANT**: Use the project's typography classes from `typography.instructions.md`. Not all classes include line-height automatically — check the generated docs. Never use bare `text-sm`, `text-xl`, or other non-project Tailwind text sizes.
+**IMPORTANT**: Use the project's typography classes from `instructions/design-system/typography.instructions.md`. Not all classes include line-height automatically — check the generated docs. Never use bare `text-sm`, `text-xl`, or other non-project Tailwind text sizes.
 
-### Font Weights
+### Font Weight Pattern
 
-| Figma Token    | Figma Value | CSS Variable                | Tailwind Class       | Value  |
-|----------------|-------------|-----------------------------|--------------------|--------|
-| fontWeight.light| Light      | `--vxa-font-weight-light`   | `font-light`       | 300    |
-| fontWeight.normal| Regular   | `--vxa-font-weight-normal`  | `font-normal`      | 400    |
-| fontWeight.medium| Medium    | `--vxa-font-weight-medium`  | `font-medium`      | 500    |
-| fontWeight.semibold| Semibold| `--vxa-font-weight-semibold`| `font-semibold`    | 600    |
-| fontWeight.bold| Bold        | `--vxa-font-weight-bold`    | `font-bold`        | 700    |
-| fontWeight.extrabold| ExtraBold| `--vxa-font-weight-extrabold`| `font-extrabold`| 800    |
-
-### Line Heights
-
-| Figma Token      | Figma Value | CSS Variable              | REM Value | Pixel Value |
-|------------------|-------------|---------------------------|-----------|-------------|
-| lineHeight.2xs   | 14px        | `--vxa-line-height-2xs`   | 0.875rem  | 14px        |
-| lineHeight.xs    | 18px        | `--vxa-line-height-xs`    | 1.125rem  | 18px        |
-| lineHeight.sm    | 22px        | `--vxa-line-height-sm`    | 1.375rem  | 22px        |
-| lineHeight.base  | 28px        | `--vxa-line-height-base`  | 1.75rem   | 28px        |
-| lineHeight.lg    | 32px        | `--vxa-line-height-lg`    | 2rem      | 32px        |
-| lineHeight.xl    | 36px        | `--vxa-line-height-xl`    | 2.25rem   | 36px        |
-| lineHeight.2xl   | 44px        | `--vxa-line-height-2xl`   | 2.75rem   | 44px        |
-| lineHeight.3xl   | 48px        | `--vxa-line-height-3xl`   | 3rem      | 48px        |
-| lineHeight.4xl   | 56px        | `--vxa-line-height-4xl`   | 3.5rem    | 56px        |
-| lineHeight.5xl   | 64px        | `--vxa-line-height-5xl`   | 4rem      | 64px        |
-| lineHeight.6xl   | 72px        | `--vxa-line-height-6xl`   | 4.5rem    | 72px        |
-| lineHeight.7xl   | 84px        | `--vxa-line-height-7xl`   | 5.25rem   | 84px        |
-| lineHeight.8xl   | 96px        | `--vxa-line-height-8xl`   | 6rem      | 96px        |
-| lineHeight.9xl   | 104px       | `--vxa-line-height-9xl`   | 6.5rem    | 104px       |
-| lineHeight.10xl  | 112px       | `--vxa-line-height-10xl`  | 7rem      | 112px       |
+Font weights map to standard Tailwind weight utilities via `--vxa-font-weight-*` variables (`font-light`, `font-normal`, `font-medium`, `font-semibold`, `font-bold`, `font-extrabold`).
 
 ## Spacing
 
-Spacing values for margin, padding, gap, etc.
+Refer to `instructions/design-system/spacing.instructions.md` for the full project spacing scale used for margin, padding, gap, etc.
 
-| Figma Token   | Figma Value | CSS Variable       | Tailwind Class   | REM Value | Pixel Value |
-|---------------|-------------|-------------------|-----------------|-----------|-------------|
-| spacing.0     | 0px         | `--vxa-spacing-0`   | `p-0`, `m-0`     | 0         | 0px         |
-| spacing.1     | 4px         | `--vxa-spacing-1`   | `p-1`, `m-1`     | 0.25rem   | 4px         |
-| spacing.2     | 8px         | `--vxa-spacing-2`   | `p-2`, `m-2`     | 0.5rem    | 8px         |
-| spacing.3     | 12px        | `--vxa-spacing-3`   | `p-3`, `m-3`     | 0.75rem   | 12px        |
-| spacing.4     | 16px        | `--vxa-spacing-4`   | `p-4`, `m-4`     | 1rem      | 16px        |
-| spacing.5     | 20px        | `--vxa-spacing-5`   | `p-5`, `m-5`     | 1.25rem   | 20px        |
-| spacing.6     | 24px        | `--vxa-spacing-6`   | `p-6`, `m-6`     | 1.5rem    | 24px        |
-| spacing.8     | 32px        | `--vxa-spacing-8`   | `p-8`, `m-8`     | 2rem      | 32px        |
-| spacing.10    | 40px        | `--vxa-spacing-10`  | `p-10`, `m-10`   | 2.5rem    | 40px        |
-| spacing.12    | 48px        | `--vxa-spacing-12`  | `p-12`, `m-12`   | 3rem      | 48px        |
-| spacing.16    | 64px        | `--vxa-spacing-16`  | `p-16`, `m-16`   | 4rem      | 64px        |
-| spacing.20    | 80px        | `--vxa-spacing-20`  | `p-20`, `m-20`   | 5rem      | 80px        |
-| spacing.24    | 96px        | `--vxa-spacing-24`  | `p-24`, `m-24`   | 6rem      | 96px        |
+Spacing tokens follow the `--vxa-spacing-*` convention and map directly to standard Tailwind spacing utilities (e.g., `p-4`, `m-2`, `gap-6`). The instruction file lists all available steps and their pixel/rem equivalents for the current project.
 
 ## Border Radius
 
-Border radius values for rounded corners.
+Refer to `instructions/design-system/components.instructions.md` for the full project border radius, container, and component token reference.
 
-| Figma Token     | Figma Value | CSS Variable                | Tailwind Class        | Value    |
-|-----------------|-------------|----------------------------|---------------------|----------|
-| radius.none     | 0px         | `--vxa-radius-none` | `rounded-none`      | 0        |
-| radius.sm       | 2px         | `--vxa-radius-sm`   | `rounded-sm`        | 0.125rem |
-| radius.default  | 4px         | `--vxa-radius-default` | `rounded-default` | 0.25rem |
-| radius.md       | 6px         | `--vxa-radius-md`   | `rounded-md`        | 0.375rem |
-| radius.lg       | 8px         | `--vxa-radius-lg`   | `rounded-lg`        | 0.5rem   |
-| radius.xl       | 12px        | `--vxa-radius-xl`   | `rounded-xl`        | 0.75rem  |
-| radius.2xl      | 16px        | `--vxa-radius-2xl`  | `rounded-2xl`       | 1rem     |
-| radius.3xl      | 24px        | `--vxa-radius-3xl`  | `rounded-3xl`       | 1.5rem   |
-| radius.full     | 9999px      | `--vxa-radius-full` | `rounded-full`      | 624.9375rem |
+The general radius pattern:
+
+| CSS Variable | Tailwind Class |
+|---|---|
+| `--vxa-radius-none` | `rounded-none` |
+| `--vxa-radius-sm` | `rounded-sm` |
+| `--vxa-radius-default` | `rounded-default` |
+| `--vxa-radius-md` | `rounded-md` |
+| `--vxa-radius-lg` | `rounded-lg` |
+| `--vxa-radius-xl` | `rounded-xl` |
+| `--vxa-radius-2xl` | `rounded-2xl` |
+| `--vxa-radius-3xl` | `rounded-3xl` |
+| `--vxa-radius-full` | `rounded-full` |
 
 ## Usage in Components
 
