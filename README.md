@@ -58,14 +58,14 @@ MCP authentication is handled via OAuth tokens stored in `mcp-oauth-config/`. Ru
 ## CLI Quick Reference
 
 ```
-vxa --help                          # List all commands
-vxa TokenSync                       # Sync design tokens (default params)
-vxa ExportDictionary --json         # Export translation keys to JSON
-vxa design-system:state next        # Show next pending pipeline phase
-vxa audit:theme-css                 # Run theme CSS lockdown gate
-vxa PreflightMcp                    # Validate MCP server connectivity
-vxa jira:attachments <ISSUE-KEY>    # List attachments on a Jira issue
-vxa media:upload-jira-icon <KEY> <PATH>  # Upload Jira icon to Sitecore
+node "$HOME/.claude/cli/bin/cli.js" --help                          # List all commands
+node "$HOME/.claude/cli/bin/cli.js" TokenSync                       # Sync design tokens (default params)
+node "$HOME/.claude/cli/bin/cli.js" ExportDictionary --json         # Export translation keys to JSON
+node "$HOME/.claude/cli/bin/cli.js" design-system:state next        # Show next pending pipeline phase
+node "$HOME/.claude/cli/bin/cli.js" audit:theme-css                 # Run theme CSS lockdown gate
+node "$HOME/.claude/cli/bin/cli.js" PreflightMcp                    # Validate MCP server connectivity
+node "$HOME/.claude/cli/bin/cli.js" jira:attachments <ISSUE-KEY>    # List attachments on a Jira issue
+node "$HOME/.claude/cli/bin/cli.js" media:upload-jira-icon <KEY> <PATH>  # Upload Jira icon to Sitecore
 ```
 
 See `cli/README.md` for the full command reference.

@@ -9,6 +9,12 @@ effort: high
 
 Orchestrates the design-system pipeline. You do not extract tokens, edit CSS, or call Figma yourself — you read the state file, decide what runs next, and dispatch the matching skill or agent. Every heavy phase runs in its own subagent for context isolation. This is a Ralph loop.
 
+Before running the design-system-sync, list every pipeline step with a rough duration estimate, then run it printing a one-line progress heartbeat at the start and end of each step.
+
+Before applying any change that affects more than 3 files or 5 occurrences, show me a dry-run summary of exactly what will change and wait for my approval.
+
+Check what write permissions the design-system-sync subagents need (especially .solution/collections/), and tell me exactly what to pre-approve so the pipeline won't stall on permission blocks.
+
 ## Caller requirements
 
 The agent invoking this skill must have `agent` in its tools to dispatch heavy-phase subagents. Without it, the pipeline cannot run Figma-dependent phases. Verify before starting.
@@ -54,13 +60,14 @@ Phase order: `preflight → fetch → tokens → fonts → componentRules`
    ```
 
    - **Resume** (or user dismisses) → continue to **Start run report** with current state intact.
-   - **Start over** (or `resync === true`) → reset all phases before continuing:
+   - **Start over** (or `resync === true`) → delete collection files and reset all phases before continuing:
      ```bash
-     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase preflight --status pending
-     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase fetch --status pending
-     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase tokens --status pending
-     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase fonts --status pending
-     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase componentRules --status pending
+     find .solution/collections/ -name "*.json" -delete 2>/dev/null; true
+     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase preflight --status pending --force
+     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase fetch --status pending --force
+     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase tokens --status pending --force
+     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase fonts --status pending --force
+     node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase componentRules --status pending --force
      ```
      Report: `"All phases reset — starting sync from scratch."` Then continue to **Start run report**.
 
@@ -78,6 +85,20 @@ This returns:
 ```
 
 Capture `runId` and hold it for the duration of this orchestration. **All subsequent event emissions must use this runId.**
+
+## Permissions pre-check
+
+Before starting the loop, verify the fetch subagent has the Write permissions it needs. Read `.claude/settings.local.json` and confirm entries exist covering `.solution/collections/`, `.solution/design-system-state.json`, and `.solution/runs/`. The entries will include the full project path (e.g. `"Write(/abs/path/.solution/collections/*)"`).
+
+```bash
+cat .claude/settings.local.json
+```
+
+If any of the three are missing, stop and surface:
+
+`"Missing Write permissions for the fetch subagent. Add these to .claude/settings.local.json before starting: Write(<projectPath>/.solution/collections/*), Write(<projectPath>/.solution/design-system-state.json), Write(<projectPath>/.solution/runs/*). Adding them mid-run does not reliably affect already-dispatched agents."`
+
+Do NOT start the loop until all three are confirmed present.
 
 ## Loop
 
@@ -132,7 +153,14 @@ Run `node "$HOME/.claude/cli/bin/cli.js" design-system:state check --json`. If i
 
 **Inline phases**: Read `skills/<skill>/SKILL.md` using readFile and execute its instructions in the current context. Pass `fileKey` as part of your execution context.
 
-**Agent phase** (`fetch` only): The Figma fetch produces large raw payloads — run it in an isolated subagent to protect context. Use the `Agent` tool (no subagent_type — general-purpose) with prompt:
+**Agent phase** (`fetch` only): The Figma fetch produces large raw payloads — run it in an isolated subagent to protect context.
+
+Before dispatching, mark `fetch` as `in-progress` to block the CLI dirty-check auto-advance while the agent runs:
+```bash
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase fetch --status in-progress
+```
+
+Use the `Agent` tool (no subagent_type — general-purpose) with prompt:
 
 ```
 Read and follow skills/figma-fetch-collections/SKILL.md.
@@ -141,7 +169,9 @@ The skill MUST update .solution/design-system-state.json before exiting.
 Return ONLY: result (pass/fail), key facts (collections written, hash), follow-ups. No raw Figma payloads or collection JSON.
 ```
 
-Wait for the worker's summary. Print it verbatim.
+**Block here.** Do NOT call `design-system:state next` or loop to Step 1 until this agent returns. The Agent tool is synchronous — wait for its summary before proceeding.
+
+Print the agent's summary verbatim.
 
 **Record the dispatch:**
 ```bash

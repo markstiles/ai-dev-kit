@@ -223,7 +223,21 @@ function filterTheme(filename: string, themes: string[] | undefined): boolean {
 function isIgnored(filename: string, ignore: string[] | undefined): boolean {
   if (!ignore || ignore.length === 0) return false;
   const stem = filename.replace(/\.css$/, '');
-  return ignore.includes(stem);
+  return ignore.some((pattern) => {
+    // Strip .css from pattern too so both "brand-c" and "brand-c.css" work.
+    const normalised = pattern.replace(/\.css$/, '');
+    if (!normalised.includes('*')) return normalised === stem;
+    // Simple glob: * matches any sequence of characters.
+    const re = new RegExp(
+      '^' +
+        normalised
+          .split('*')
+          .map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+          .join('.*') +
+        '$'
+    );
+    return re.test(stem);
+  });
 }
 
 /**

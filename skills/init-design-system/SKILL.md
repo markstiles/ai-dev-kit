@@ -23,7 +23,7 @@ Launcher for the design-system sync pipeline. The pipeline is a Ralph loop defin
 ## What you do NOT do
 
 - Do not extract tokens, edit CSS, read Figma, or write instruction files.
-- Do not run `vxa design-system:state` directly — the orchestrator handles state.
+- Do not run `node "$HOME/.claude/cli/bin/cli.js" design-system:state` directly — the orchestrator handles state.
 - Do not loop. The `design-system-sync` skill owns the Ralph loop.
 
 ## Why this exists

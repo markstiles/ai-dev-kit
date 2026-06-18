@@ -20,3 +20,9 @@
 ## Tools
 
 - [Jira](./instructions/tools/jira.instructions.md)
+
+## Long-Running Tasks
+Design-system resyncs are long pipelines. Before starting, surface the estimated steps and check in with the user; emit periodic heartbeats so the user knows progress and is less likely to interrupt prematurely.
+
+## Permissions
+Subagents need write access to .solution/collections/ during design-system-sync. Ensure these paths are pre-approved before running the pipeline to avoid mid-run permission blocks.

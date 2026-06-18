@@ -4,6 +4,7 @@
  * Subcommands:
  *   init            — create or refresh `.solution/design-system-state.json`
  *   read            — print the file (optionally filtered by --phase, --json)
+ *   get             — read a single field by dotted path (e.g. phases.tokens.tokenHash); raw stdout, no noise
  *   set             — set status / fields on a phase
  *   fetch:complete  — close out the fetch phase from disk (no --field JSON blob needed)
  *   next            — print the next phase + unit (exit 0)
@@ -277,6 +278,42 @@ export function registerDesignSystemStateCommands(program: Command): void {
           process.stdout.write(JSON.stringify(phaseValue, null, 2) + '\n');
         } else {
           process.stdout.write(JSON.stringify(state, null, 2) + '\n');
+        }
+      } catch (err) {
+        console.error(chalk.red(`❌ ${(err as Error).message}`));
+        process.exit(1);
+      }
+    });
+
+  // -------------------------------------------------------------------------
+  // get
+  // -------------------------------------------------------------------------
+  ds
+    .command('get')
+    .description('Read a single field value from the state file by dotted path. Outputs the raw value only — no decorators, no JSON wrapping for strings.')
+    .requiredOption('--field <path>', 'Dotted field path, e.g. phases.tokens.tokenHash')
+    .option('--state-path <path>', 'Override state file path')
+    .action((opts) => {
+      try {
+        const statePath = opts.statePath ? path.resolve(opts.statePath) : resolveStatePath();
+        const state = readState(statePath);
+        const parts = (opts.field as string).split('.');
+        let value: unknown = state;
+        for (const part of parts) {
+          if (value === null || value === undefined || typeof value !== 'object') {
+            throw new Error(`Field path '${opts.field}' not found at segment '${part}'`);
+          }
+          value = (value as Record<string, unknown>)[part];
+        }
+        if (value === undefined) {
+          throw new Error(`Field '${opts.field}' is undefined in state`);
+        }
+        // Raw output only — no chalk, no noise. Strings are written as-is so
+        // callers can capture with $() without stripping JSON quotes.
+        if (typeof value === 'string') {
+          process.stdout.write(value + '\n');
+        } else {
+          process.stdout.write(JSON.stringify(value) + '\n');
         }
       } catch (err) {
         console.error(chalk.red(`❌ ${(err as Error).message}`));

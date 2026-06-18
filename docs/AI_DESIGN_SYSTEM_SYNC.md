@@ -27,8 +27,8 @@ If you only want to run a sync, start at the [Quick Start](#quick-start) and let
 #    design-system-sync fileKey: <fileKey>
 #
 # The orchestrator will:
-#   - call `vxa design-system:state init` if no state exists
-#   - run `vxa design-system:run start` to open a run report
+#   - call `node "$HOME/.claude/cli/bin/cli.js" design-system:state init` if no state exists
+#   - run `node "$HOME/.claude/cli/bin/cli.js" design-system:run start` to open a run report
 #   - loop: read `state next` → dispatch the next phase's worker subagent →
 #     re-read state → emit `run event` → optionally checkpoint → repeat
 #   - exit when all phases are `complete` or `skipped`
@@ -76,7 +76,7 @@ Three rules make the loop safe:
 
 1. **One unit, one subagent.** Every phase runs in a fresh `runSubagent` call so context pressure stays low and any session can resume the work.
 2. **State is the only source of truth.** The orchestrator reads `.solution/design-system-state.json` between every step. If a worker returns but the state did not advance, the orchestrator refuses to retry — surfaces the error and stops.
-3. **CLI mediates writes.** Skills MUST call `vxa design-system:state …` to update phase status and component buckets. No skill writes the JSON directly.
+3. **CLI mediates writes.** Skills MUST call `node "$HOME/.claude/cli/bin/cli.js" design-system:state …` to update phase status and component buckets. No skill writes the JSON directly.
 
 ---
 

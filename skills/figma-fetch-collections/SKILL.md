@@ -69,7 +69,7 @@ Any of the following patterns in the script code must trigger the gate:
 The orchestrator may dispatch this skill once per collection to limit context window usage. When `unit` is provided:
 
 1. Only fetch and write the collection whose kebab-case slug matches `unit` (e.g. `unit = "color-theming"` → fetch only `Color Theming`).
-2. After writing its file, update only that entry in `phases.fetch.collections` (use `vxa design-system:state set --phase fetch --field 'collections.<slug>=...'`). Do **not** mark the phase complete — the orchestrator calls `vxa design-system:state fetch:complete` only after all required collections are present on disk.
+2. After writing its file, update only that entry in `phases.fetch.collections` (use `node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase fetch --field 'collections.<slug>=...'`). Do **not** mark the phase complete — the orchestrator calls `node "$HOME/.claude/cli/bin/cli.js" design-system:state fetch:complete` only after all required collections are present on disk.
 3. Skip Step 6 (completeness gate) — that gate runs only in full-collection mode.
 4. Report completion of the single collection, then exit.
 
@@ -96,7 +96,7 @@ This phase can run for 20–35 minutes due to Figma MCP call latency. Emit a pla
 3. Create `outputDir` if missing.
 4. Mark the phase in-progress (skip if `unit` is set and the phase is already `in-progress`):
    ```bash
-   vxa design-system:state set --phase fetch --status in-progress
+   node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase fetch --status in-progress
    ```
 5. Emit: `[fetch] Starting — enumerating Figma collections…`
 
@@ -262,7 +262,7 @@ Note: `tailwind-css-font-classes` is no longer included in `collectionsHash` —
 **Success — use the dedicated command (preferred):**
 
 ```bash
-vxa design-system:state fetch:complete \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state fetch:complete \
   --collections-dir .solution/collections/
 ```
 
@@ -271,7 +271,7 @@ This command reads every `*.json` in `.solution/collections/`, computes per-file
 **Failure:**
 
 ```bash
-vxa design-system:state set --phase fetch --status failed \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase fetch --status failed \
   --field errorMessage='<reason>' \
   --field 'missingCollections=["color-theming"]'
 ```

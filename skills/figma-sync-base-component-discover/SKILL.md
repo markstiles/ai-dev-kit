@@ -16,7 +16,7 @@ One unit of the Ralph loop driven by `design-system-sync`. Runs **once per pipel
 ## Pre-check
 
 Read `.solution/design-system-state.json`. Confirm:
-- `phases.baseComponents.discovered.length === 0` — if non-empty, the discover step already ran. Stop with `"baseComponents.discovered already populated (<N> entries). Use 'vxa design-system:state set --phase baseComponents --status pending --force' to redo."` and exit without changing state.
+- `phases.baseComponents.discovered.length === 0` — if non-empty, the discover step already ran. Stop with `"baseComponents.discovered already populated (<N> entries). Use 'node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase baseComponents --status pending --force' to redo."` and exit without changing state.
 
 ## Steps
 
@@ -29,7 +29,7 @@ If not found, ask the user: `"I can't find a page named 'ShadCN' in the Figma fi
 If the user has no such page → mark the phase `skipped` with reason `"no shadcn page in figma file"` and exit:
 
 ```
-vxa design-system:state set --phase baseComponents --status skipped \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase baseComponents --status skipped \
   --field errorMessage='no shadcn page in figma file'
 ```
 
@@ -78,7 +78,7 @@ For each styleable component, append to `discovered`:
 Write the full list at once via:
 
 ```
-vxa design-system:state set --phase baseComponents --status in-progress \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase baseComponents --status in-progress \
   --field 'discovered=[{"name":"Button","filePath":"headapps/nextjs-content-sdk/src/components/vxa/ui/button.tsx","figmaNodeId":"1:234"}, ...]' \
   --field 'skipped=[{"name":"Sheet","reason":"excluded — complex overlay/layout"}, ...]'
 ```

@@ -110,12 +110,12 @@ When the "Authoring Considerations" section references an icon (e.g., "will be r
 If the ticket touches a base component (e.g., Button, Input, Card, Badge, Dialog, Select, etc. — anything under `headapps/nextjs-content-sdk/src/components/ui/`), run:
 
 ```bash
-vxa design-system:state check --max-age 7d
+node "$HOME/.claude/cli/bin/cli.js" design-system:state check --max-age 7d
 ```
 
 If it exits non-zero, surface a one-line **warning** to the user:
 
-> ⚠️ Design system state is stale or missing (`vxa design-system:state check` failed). Consider invoking the `init-design-system` skill to re-sync before continuing. Proceeding anyway.
+> ⚠️ Design system state is stale or missing (`node "$HOME/.claude/cli/bin/cli.js" design-system:state check` failed). Consider invoking the `init-design-system` skill to re-sync before continuing. Proceeding anyway.
 
 Do NOT block. Continue with the ticket.
 

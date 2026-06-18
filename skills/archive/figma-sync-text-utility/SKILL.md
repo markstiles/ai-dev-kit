@@ -98,7 +98,7 @@ else console.log(JSON.stringify({ refs: refs.length }));
 If `missing.length > 0` → **stop**, do not advance the phase, and surface the missing refs. The state must record the failure:
 
 ```
-vxa design-system:state set --phase textUtility --status failed \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase textUtility --status failed \
   --field errorMessage='Audit gate failed: missing CSS var declarations' \
   --field 'auditGate.command=vxa audit:token-refs' \
   --field auditGate.passed=false \
@@ -108,7 +108,7 @@ vxa design-system:state set --phase textUtility --status failed \
 ### Step 5 — Update the state file (success path)
 
 ```
-vxa design-system:state set --phase textUtility --status complete \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase textUtility --status complete \
   --field outputFile=headapps/nextjs-content-sdk/src/styles/text-vxa.css \
   --field lastFontClassesHash="$FONT_CLASSES_HASH" \
   --field 'breakpoints={"md":"52.125rem","xl":"80rem"}' \

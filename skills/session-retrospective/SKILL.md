@@ -216,7 +216,7 @@ If `.solution/design-system-state.json` exists AND any design-system phase surfa
 For each learning, run:
 
 ```bash
-vxa design-system:state issue add \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state issue add \
   --phase <phase> \
   --severity <info|warn|error> \
   --category <slug>          # e.g. cli-gap, missing-var, token-mismatch, parity, hallucination

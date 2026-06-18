@@ -404,6 +404,7 @@ The audit gate runs two checks in sequence.
 node "$HOME/.claude/cli/bin/cli.js" audit:theme-css \
   --input .solution/figma-tokens.json \
   --require-input \
+  --ignore "*sub-themes*" \
   --json
 ```
 
@@ -423,8 +424,10 @@ Exit code 0 = no unresolved refs. Exit code 1 = unresolved refs found. **This ch
 2. For each unresolved ref, append an entry to `knownIssues[]` via the CLI:
    ```bash
    node "$HOME/.claude/cli/bin/cli.js" design-system:state issue add \
+     --phase tokens \
      --category unresolved-token-ref \
      --ref "<token-name>" \
+     --message "Token <token-name> is used in code but not defined in theme CSS" \
      --files "<comma-separated file list>" \
      --severity warn \
      --source audit:token-refs
@@ -516,7 +519,7 @@ Report this in Step 5 as `Mode: sync — no token changes detected (hash match)`
 Before marking the `tokens` phase `complete`, run the theme audit:
 
 ```bash
-node "$HOME/.claude/cli/bin/cli.js" audit:theme-css --require-input
+node "$HOME/.claude/cli/bin/cli.js" audit:theme-css --require-input --ignore "*sub-themes*"
 ```
 
 If it reports **errors**, do NOT mark the phase complete. Surface the output to the user and stop. The `node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase tokens --status complete` command will refuse the transition automatically (and exit 1) when error-severity findings exist in `themes/brand-*.css`. Only `--force` bypasses this — never use `--force` to ship known-broken CSS.

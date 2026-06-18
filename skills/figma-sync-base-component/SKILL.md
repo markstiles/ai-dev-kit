@@ -20,7 +20,7 @@ One unit of the Ralph loop driven by `design-system-sync`. Syncs **exactly one**
 
 Read `.solution/design-system-state.json`:
 - Confirm `phases.baseComponents.status === "in-progress"` and `unit` is present in `discovered`.
-- Confirm `unit` is NOT already in `completed`, `skipped`, or `failed`. If it is → stop with `"<unit> already terminal in baseComponents. Use 'vxa design-system:state set --phase baseComponents --reset-component <unit>' to retry."`
+- Confirm `unit` is NOT already in `completed`, `skipped`, or `failed`. If it is → stop with `"<unit> already terminal in baseComponents. Use 'node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase baseComponents --reset-component <unit>' to retry."`
 - Pull `filePath` and `figmaNodeId` for the unit from `discovered`.
 - Read `phases.tokens.tokenHash` from state for the cache key.
 
@@ -191,7 +191,7 @@ When Figma shows a property (e.g., `border-radius`) varying across a CVA axis (e
    - If `color/{name}` (or a foreground variant) was returned → output MUST contain the matching `bg-{name}` / `text-{name}` / `border-{name}`.
    - If `fontSize/{size}` + `lineHeight/{size}` was returned → output MUST contain the matching typography class (never split utilities).
    - If `spacing/{n}` was returned for padding/gap → output MUST contain the matching `p-*` / `gap-*` / etc.
-   - **Any mismatch is a hard fail.** Re-edit the file before exiting. Do NOT call `component:complete` while a mismatch remains. If a mismatch cannot be reconciled (e.g., the token doesn't exist in `inline.css`), record the gap as a `knownIssue` via `vxa design-system:state issue:add` and use `component:skip` with `--reason "variable-binding mismatch: <details>"`.
+   - **Any mismatch is a hard fail.** Re-edit the file before exiting. Do NOT call `component:complete` while a mismatch remains. If a mismatch cannot be reconciled (e.g., the token doesn't exist in `inline.css`), record the gap as a `knownIssue` via `node "$HOME/.claude/cli/bin/cli.js" design-system:state issue:add` and use `component:skip` with `--reason "variable-binding mismatch: <details>"`.
 6. **Visual confirmation (always run, even when no edits were made):** for at least one variant, re-call `get_screenshot` and eyeball the resulting class list against the screenshot for height, padding, radius. JSON parity is not enough — sizing and shape must be visually verified. **Do NOT skip this step on a "no changes required" verdict** — false-positive parity (see Known false-positives below) is the most common failure mode of this skill, and the screenshot diff is the only catch.
 
 ### Known false-positives (parity check pitfalls)
@@ -271,4 +271,4 @@ Phase 1.8b — <unit>:
 3. Always move `unit` into one of the three terminal lists before exiting. The orchestrator refuses to retry if state did not advance.
 4. Never rename CVA variant keys. Never change component APIs.
 5. JSON-class-only changes — TypeScript types, JSX structure, and props stay untouched.
-6. **State-write assertion (exit gate).** Before returning your Step 8 report, run `vxa design-system:state next --json` and confirm the `unit` no longer appears as the next pending component. If it does, the state write failed — attempt the CLI command again before exiting. Do not return a success report without this confirmation.
+6. **State-write assertion (exit gate).** Before returning your Step 8 report, run `node "$HOME/.claude/cli/bin/cli.js" design-system:state next --json` and confirm the `unit` no longer appears as the next pending component. If it does, the state write failed — attempt the CLI command again before exiting. Do not return a success report without this confirmation.

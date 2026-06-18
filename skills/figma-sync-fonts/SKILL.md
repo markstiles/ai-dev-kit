@@ -94,7 +94,7 @@ After editing, confirm:
 Build the result fields and write them via the CLI:
 
 ```
-vxa design-system:state set --phase fonts --status complete \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase fonts --status complete \
   --field googleFonts='["Open Sans"]' \
   --field localFonts='[]' \
   --field fontContextUpdated=true

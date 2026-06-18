@@ -96,7 +96,7 @@ If the command fails, stop and report the error. Do NOT write partial files manu
 Before writing `components.instructions.md`, validate the three token docs:
 
 ```bash
-node "$HOME/.claude/cli/bin/cli.js" audit:instruction-docs
+node "$HOME/.claude/cli/bin/cli.js" audit:instruction-docs --docs-dir <docsDir>
 ```
 
 If the audit reports **errors**, delete the flagged files, re-run Step 2, then re-run the audit. The phase MUST NOT be marked complete with audit errors outstanding.
@@ -137,7 +137,7 @@ If any file is missing, go back to the matching step and re-execute.
 ### Step 6 — Update the state file
 
 ```bash
-vxa design-system:state set --phase componentRules --status complete \
+node "$HOME/.claude/cli/bin/cli.js" design-system:state set --phase componentRules --status complete \
   --field 'instructionFiles=["<docsDir>/colors.instructions.md","<docsDir>/spacing.instructions.md","<docsDir>/typography.instructions.md","<docsDir>/components.instructions.md"]' \
   --field 'wroteFiles=[<list of files actually written this run>]' \
   --field 'preExistingFiles=[<list of files that were skipped due to idempotency>]' \
