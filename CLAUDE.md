@@ -17,6 +17,10 @@
 
 - [Solution Context](./instructions/global/solution-context.instructions.md)
 
+## Skills
+
+- **Site crawler** → `playwright-crawler` skill (zero-LLM-token Playwright crawler — pool-based concurrency, retry backoff, skip logic; supports listing-page, sitemap, and URL-file discovery modes)
+
 ## Tools
 
 - [Jira](./instructions/tools/jira.instructions.md)
